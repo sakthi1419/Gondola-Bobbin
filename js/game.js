@@ -1,5 +1,5 @@
 import { circleTouchesBox, Player } from "./entities.js";
-import { LEVELS, SHEAVE_COST, WORLD } from "./levels.js";
+import { LEVELS, THREAD_PER_SECTION, WORLD } from "./levels.js";
 
 const COLORS = {
   ink: "#29483b",
@@ -47,7 +47,7 @@ export class Game {
 
   loadLevel() {
     this.player = new Player(WORLD.startX, WORLD.groundY);
-    this.thread = this.level.initialThread;
+    this.thread = Math.min(this.level.initialThread, this.level.threadCapacity);
     this.completedSheaves = [];
     this.bobbinStates = new Map(
       this.level.sheaves.map((sheave, index) => [
@@ -71,6 +71,7 @@ export class Game {
     );
     this.windingInput = null;
     this.collectedSpools = new Set();
+    this.spoolWarnings = new Set();
     this.errorCount = 0;
     this.state = "ready";
     this.message = "Press Enter to begin";
@@ -90,7 +91,10 @@ export class Game {
     }
     if (key === "enter") {
       if (this.state === "ready") this.state = "playing";
-      else if (this.state === "levelComplete") {
+      else if (this.state === "outOfThread") {
+        this.loadLevel();
+        this.state = "playing";
+      } else if (this.state === "levelComplete") {
         if (this.levelIndex + 1 < LEVELS.length) {
           this.levelIndex += 1;
           this.loadLevel();
@@ -206,8 +210,8 @@ export class Game {
       this.setMessage(`Move closer to the ${sheave.name} bobbin`);
       return;
     }
-    if (this.thread < SHEAVE_COST) {
-      this.setMessage("Not enough thread — collect a spool before winding");
+    if (this.thread < THREAD_PER_SECTION) {
+      this.failForEmptyThread();
       return;
     }
 
@@ -249,9 +253,8 @@ export class Game {
       this.setMessage("Stay close to the bobbin while winding");
       return;
     }
-    if (this.thread < SHEAVE_COST) {
-      this.stopWinding();
-      this.setMessage("Not enough thread — collect a spool before winding");
+    if (this.thread < THREAD_PER_SECTION) {
+      this.failForEmptyThread();
       return;
     }
 
@@ -286,6 +289,7 @@ export class Game {
   }
 
   finishWindingSection(sheave, bobbin) {
+    this.thread -= THREAD_PER_SECTION;
     bobbin.completedSections += 1;
     bobbin.windingPoints += 1;
     bobbin.sectionProgress = 0;
@@ -296,25 +300,41 @@ export class Game {
 
     if (bobbin.completedSections === bobbin.seamPattern.length) {
       this.finishWinding(sheave, bobbin);
-      return;
+    } else {
+      const nextDirection = requiredDirection(bobbin);
+      this.setMessage(
+        `Section ${bobbin.completedSections}/${bobbin.seamPattern.length} set — release, then wind ${directionName(nextDirection)}`,
+      );
     }
 
-    const nextDirection = requiredDirection(bobbin);
-    this.setMessage(
-      `Section ${bobbin.completedSections}/${bobbin.seamPattern.length} set — release, then wind ${directionName(nextDirection)}`,
-    );
+    if (this.state !== "playing") return;
+    if (this.thread === 0) {
+      this.failForEmptyThread();
+    } else if (this.thread <= this.level.lowThreadThreshold) {
+      this.setMessage(`LOW THREAD — ${this.thread} winding units remain`);
+    }
   }
 
   finishWinding(sheave, bobbin) {
     if (bobbin.completedSections !== bobbin.seamPattern.length) return;
-    this.thread -= SHEAVE_COST;
     bobbin.engaged = true;
     bobbin.feedback = 1;
     this.completedSheaves.push(sheave.id);
-    this.setMessage(`${sheave.name} bobbin activated — ${SHEAVE_COST} thread wound`);
+    this.setMessage(`${sheave.name} bobbin activated — ${bobbin.windingPoints} thread units wound`);
     if (this.completedSheaves.length === this.level.pattern.length) {
       this.finishLevel();
     }
+  }
+
+  failForEmptyThread() {
+    if (this.state !== "playing") return;
+    this.windingInput = null;
+    this.bobbinStates.forEach((bobbin) => {
+      bobbin.isWinding = false;
+    });
+    this.state = "outOfThread";
+    this.message = "Thread spool empty";
+    this.messageTimer = 0;
   }
 
   updateBobbins(dt) {
@@ -337,13 +357,24 @@ export class Game {
       width: this.player.width,
       height: this.player.height,
     };
-    const center = this.player.center;
     this.level.spools.forEach((spool, index) => {
       if (this.collectedSpools.has(index)) return;
       if (circleTouchesBox({ x: spool.x, y: 398, radius: 20 }, playerBox)) {
+        const remainingCapacity = this.level.threadCapacity - this.thread;
+        const gained = Math.min(spool.amount, remainingCapacity);
+        if (gained <= 0) {
+          if (!this.spoolWarnings.has(index)) {
+            this.spoolWarnings.add(index);
+            this.setMessage("Thread capacity full — spool left for later");
+          }
+          return;
+        }
         this.collectedSpools.add(index);
-        this.thread += spool.amount;
-        this.setMessage(`Spool collected  +${spool.amount} thread`);
+        this.thread += gained;
+        const lowWarning = this.thread <= this.level.lowThreadThreshold ? " · LOW THREAD" : "";
+        this.setMessage(
+          `Spool collected +${gained} · ${this.thread}/${this.level.threadCapacity}${lowWarning}`,
+        );
       }
     });
   }
@@ -1087,13 +1118,42 @@ export class Game {
     ctx.font = "12px Trebuchet MS, sans-serif";
     ctx.fillText(this.level.subtitle, 34, 84);
 
+    const meterX = 350;
+    const meterY = 42;
+    const meterWidth = 162;
+    const meterHeight = 10;
+    const threadRatio = Math.max(0, Math.min(1, this.thread / this.level.threadCapacity));
+    const lowThread = this.thread <= this.level.lowThreadThreshold;
+    ctx.textAlign = "left";
+    ctx.fillStyle = COLORS.muted;
+    ctx.font = "bold 10px Trebuchet MS, sans-serif";
+    ctx.fillText("THREAD", meterX, 32);
     ctx.textAlign = "right";
     ctx.fillStyle = COLORS.ink;
     ctx.font = "bold 12px Trebuchet MS, sans-serif";
-    ctx.fillText(`THREAD  ${this.thread}`, 512, 38);
+    ctx.fillText(`${this.thread} / ${this.level.threadCapacity}`, meterX + meterWidth, 32);
+    ctx.fillStyle = "#dbe4dc";
+    ctx.beginPath();
+    ctx.roundRect(meterX, meterY, meterWidth, meterHeight, 5);
+    ctx.fill();
+    if (threadRatio > 0) {
+      ctx.fillStyle = this.thread === 0 ? "#b95845" : lowThread ? "#d28a43" : "#628c69";
+      ctx.beginPath();
+      ctx.roundRect(meterX, meterY, meterWidth * threadRatio, meterHeight, 5);
+      ctx.fill();
+    }
+    ctx.textAlign = "left";
+    ctx.fillStyle = this.thread === 0 ? "#b95845" : lowThread ? "#b56b38" : COLORS.muted;
+    ctx.font = "bold 9px Trebuchet MS, sans-serif";
+    ctx.fillText(
+      this.thread === 0 ? "EMPTY SPOOL" : lowThread ? "LOW THREAD" : "THREAD SUPPLY",
+      meterX,
+      72,
+    );
+    ctx.textAlign = "right";
     ctx.fillStyle = COLORS.muted;
     ctx.font = "bold 11px Trebuchet MS, sans-serif";
-    ctx.fillText(`SCORE  ${this.score}`, 512, 59);
+    ctx.fillText(`SCORE  ${this.score}`, meterX + meterWidth, 72);
 
     ctx.textAlign = "left";
     ctx.fillStyle = COLORS.muted;
@@ -1189,6 +1249,9 @@ export class Game {
     if (this.state === "ready") {
       title = this.level.name;
       subtitle = "Match each bobbin's three seam sections to its direction arrows.";
+    } else if (this.state === "outOfThread") {
+      title = "Thread spool empty";
+      subtitle = "The seam is incomplete. Restart the level and collect every thread spool.";
     } else if (this.state === "levelComplete") {
       title = "A lovely line!";
       subtitle = `Level score added. Total score: ${this.score}`;
@@ -1202,7 +1265,12 @@ export class Game {
     ctx.fillText(subtitle, 400, 270, 370);
     ctx.fillStyle = COLORS.thread;
     ctx.font = "bold 13px Trebuchet MS, sans-serif";
-    const action = this.state === "gameComplete" ? "ENTER TO PLAY AGAIN" : "PRESS ENTER TO CONTINUE";
+    const action =
+      this.state === "outOfThread"
+        ? "PRESS ENTER TO RETRY LEVEL"
+        : this.state === "gameComplete"
+          ? "ENTER TO PLAY AGAIN"
+          : "PRESS ENTER TO CONTINUE";
     ctx.fillText(action, 400, 315);
     ctx.textAlign = "left";
   }

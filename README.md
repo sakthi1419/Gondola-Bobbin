@@ -17,7 +17,7 @@ Serve the project directory with any static web server (ES modules are not relia
 - **Enter**: start or continue
 - **R**: restart the current level
 
-Collect thread spools, follow the seam order at the top, and match the clockwise/counter-clockwise markers around each bobbin. Release and begin a new hold for each of the three sections. A wrong direction resets only the current section. Winding can be paused and resumed, and consumes thread only when the full bobbin pattern is complete.
+Each level has a limited thread capacity (9 units in Fern & Feather, 12 in Moss & Moonflower). Collect spools to refill the meter. Follow the seam order and clockwise/counter-clockwise markers around each bobbin, releasing and starting a new hold for each section. Every correctly wound section consumes one thread unit; a wrong direction resets only the current section. If the thread runs out before the seam is complete, the level fails and can be retried with Enter or R.
 
 ## Project structure
 

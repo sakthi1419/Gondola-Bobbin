@@ -2,7 +2,9 @@ export const LEVELS = [
   {
     name: "Fern & Feather",
     subtitle: "Thread the old mountain tramway",
-    initialThread: 7,
+    initialThread: 6,
+    threadCapacity: 9,
+    lowThreadThreshold: 3,
     sheaves: [
       {
         id: "brook",
@@ -40,7 +42,9 @@ export const LEVELS = [
   {
     name: "Moss & Moonflower",
     subtitle: "Keep the valley's night-blooming line aloft",
-    initialThread: 5,
+    initialThread: 6,
+    threadCapacity: 12,
+    lowThreadThreshold: 3,
     sheaves: [
       {
         id: "willow",
@@ -85,7 +89,7 @@ export const LEVELS = [
   },
 ];
 
-export const SHEAVE_COST = 2;
+export const THREAD_PER_SECTION = 1;
 export const WORLD = {
   width: 800,
   height: 500,
