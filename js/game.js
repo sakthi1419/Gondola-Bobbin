@@ -47,6 +47,7 @@ export class Game {
     this.thread = 0;
     this.collectedSpools = new Set();
     this.player = null;
+    this.difficultyId = null;
     this.loadLevel();
   }
 
@@ -54,7 +55,26 @@ export class Game {
     return LEVELS[this.levelIndex];
   }
 
+  get difficultyProfile() {
+    const settings = this.level.difficultySettings;
+    if (!settings) return null;
+    return settings.presets.find((preset) => preset.id === this.difficultyId) || null;
+  }
+
+  get activeRules() {
+    return this.difficultyProfile || this.level;
+  }
+
   loadLevel() {
+    const settings = this.level.difficultySettings;
+    if (settings) {
+      const selectedExists = settings.presets.some(
+        (preset) => preset.id === this.difficultyId,
+      );
+      if (!selectedExists) this.difficultyId = settings.default;
+    } else {
+      this.difficultyId = null;
+    }
     this.keys.clear();
     this.levelStartScore = this.score;
     this.solidColliders = getLevelColliders(this.level);
@@ -78,8 +98,8 @@ export class Game {
         ? this.level.mechanicalLinks[0].from
         : null;
     this.gearMomentum = 0;
-    this.thread = Math.min(this.level.initialThread, this.level.threadCapacity);
-    this.timeRemaining = this.level.timeLimit;
+    this.thread = Math.min(this.activeRules.initialThread, this.activeRules.threadCapacity);
+    this.timeRemaining = this.activeRules.timeLimit;
     this.completedSheaves = [];
     this.bobbinStates = new Map(
       this.level.sheaves.map((sheave, index) => [
@@ -116,12 +136,29 @@ export class Game {
     this.messageTimer = 0;
   }
 
+  selectDifficulty(difficultyId) {
+    const settings = this.level.difficultySettings;
+    if (this.state !== "ready" || !settings) return;
+    if (!settings.presets.some((preset) => preset.id === difficultyId)) return;
+    if (this.difficultyId === difficultyId) return;
+    this.difficultyId = difficultyId;
+    this.loadLevel();
+  }
+
   handleKeyDown(event) {
     const key = event.key.toLowerCase();
     if (
       ["arrowleft", "arrowright", "arrowup", "arrowdown", " ", "escape"].includes(key)
     ) {
       event.preventDefault();
+    }
+
+    if (this.state === "ready" && this.level.difficultySettings) {
+      const preset = this.level.difficultySettings.presets[Number(key) - 1];
+      if (preset) {
+        this.selectDifficulty(preset.id);
+        return;
+      }
     }
 
     if ((key === "p" || key === "escape") && !event.repeat) {
@@ -148,7 +185,6 @@ export class Game {
         if (this.levelIndex + 1 < LEVELS.length) {
           this.levelIndex += 1;
           this.loadLevel();
-          this.state = "playing";
         } else {
           this.levelIndex = 0;
           this.score = 0;
@@ -270,13 +306,17 @@ export class Game {
   updateWind(dt) {
     if (!this.wind) return;
     const config = this.level.environment.crosswind;
+    const profile = this.difficultyProfile;
     this.wind.time += dt;
     const directionWave = Math.sin(this.wind.time * config.directionRate + 0.5);
     const gustWave = 0.5 + 0.5 * Math.sin(this.wind.time * config.gustRate + 1.1);
     const gustStrength = 0.55 + gustWave * 0.45;
     this.wind.direction = directionWave >= 0 ? 1 : -1;
-    this.wind.strength = Math.abs(directionWave) * gustStrength;
-    this.wind.forceX = this.wind.direction * this.wind.strength * config.playerForce;
+    const windIntensity = profile ? profile.windIntensity : 1;
+    const playerForceMultiplier = profile ? profile.playerForceMultiplier : 1;
+    this.wind.strength = Math.min(1, Math.abs(directionWave) * gustStrength * windIntensity);
+    this.wind.forceX =
+      this.wind.direction * this.wind.strength * config.playerForce * playerForceMultiplier;
     this.wind.cableStability = 1 - this.wind.strength * 0.55;
   }
 
@@ -297,17 +337,24 @@ export class Game {
   getCableSway(x) {
     if (!this.wind) return 0;
     const config = this.level.environment.crosswind;
+    const profile = this.difficultyProfile;
     const progress = Math.max(0, Math.min(1, (x - 77) / (728 - 77)));
     const stabilityLoss = (1 - this.wind.cableStability) / 0.55;
     const phase = this.wind.time * 1.4 * this.wind.direction;
     const wave = Math.sin(progress * Math.PI * 4 + phase);
-    return wave * stabilityLoss * config.cableSway * Math.sin(progress * Math.PI);
+    const swayMultiplier = profile ? profile.cableSwayMultiplier : 1;
+    return wave * stabilityLoss * config.cableSway * swayMultiplier * Math.sin(progress * Math.PI);
   }
 
   getBobbinTargetSpeed(bobbin) {
     const baseSpeed = bobbin.engaged ? 2.4 : bobbin.isWinding ? 1.8 : 0.42;
     if (!this.wind) return baseSpeed;
-    return baseSpeed * (1 - this.wind.strength * this.level.environment.crosswind.mechanismDrag);
+    const profile = this.difficultyProfile;
+    const dragMultiplier = profile ? profile.mechanismDragMultiplier : 1;
+    return (
+      baseSpeed *
+      (1 - this.wind.strength * this.level.environment.crosswind.mechanismDrag * dragMultiplier)
+    );
   }
 
   update(dt) {
@@ -460,8 +507,13 @@ export class Game {
     bobbin.rotationDirection = this.windingInput.direction;
     this.gearDriverId = nextId;
     this.gearMomentum = 1;
+    const profile = this.difficultyProfile;
+    const windingDragMultiplier = profile ? profile.windingDragMultiplier : 1;
     const windRate = this.wind
-      ? 1 - this.wind.strength * this.level.environment.crosswind.windingDrag
+      ? 1 -
+        this.wind.strength *
+          this.level.environment.crosswind.windingDrag *
+          windingDragMultiplier
       : 1;
     bobbin.sectionProgress = Math.min(
       1,
@@ -507,7 +559,7 @@ export class Game {
     if (this.state !== "playing") return;
     if (this.thread === 0) {
       this.failForEmptyThread();
-    } else if (this.thread <= this.level.lowThreadThreshold) {
+    } else if (this.thread <= this.activeRules.lowThreadThreshold) {
       this.setMessage(`LOW THREAD — ${this.thread} winding units remain`);
     }
   }
@@ -653,7 +705,7 @@ export class Game {
     this.level.spools.forEach((spool, index) => {
       if (this.collectedSpools.has(index)) return;
       if (circleTouchesBox({ x: spool.x, y: this.level.spoolY, radius: 20 }, playerBox)) {
-        const remainingCapacity = this.level.threadCapacity - this.thread;
+        const remainingCapacity = this.activeRules.threadCapacity - this.thread;
         const gained = Math.min(spool.amount, remainingCapacity);
         if (gained <= 0) {
           if (!this.spoolWarnings.has(index)) {
@@ -664,9 +716,9 @@ export class Game {
         }
         this.collectedSpools.add(index);
         this.thread += gained;
-        const lowWarning = this.thread <= this.level.lowThreadThreshold ? " · LOW THREAD" : "";
+        const lowWarning = this.thread <= this.activeRules.lowThreadThreshold ? " · LOW THREAD" : "";
         this.setMessage(
-          `Spool collected +${gained} · ${this.thread}/${this.level.threadCapacity}${lowWarning}`,
+          `Spool collected +${gained} · ${this.thread}/${this.activeRules.threadCapacity}${lowWarning}`,
         );
       }
     });
@@ -1686,17 +1738,17 @@ export class Game {
 
     const meterX = 350;
     const meterWidth = 162;
-    const threadRatio = Math.max(0, Math.min(1, this.thread / this.level.threadCapacity));
+    const threadRatio = Math.max(0, Math.min(1, this.thread / this.activeRules.threadCapacity));
     const lowThread =
       (this.state === "playing" || this.state === "paused") &&
-      this.thread <= this.level.lowThreadThreshold;
+      this.thread <= this.activeRules.lowThreadThreshold;
     ctx.fillStyle = COLORS.muted;
     ctx.font = "bold 10px Trebuchet MS, sans-serif";
     ctx.fillText("THREAD", meterX, 32);
     ctx.textAlign = "right";
     ctx.fillStyle = COLORS.ink;
     ctx.font = "bold 12px Trebuchet MS, sans-serif";
-    ctx.fillText(`${this.thread} / ${this.level.threadCapacity}`, meterX + meterWidth, 32);
+    ctx.fillText(`${this.thread} / ${this.activeRules.threadCapacity}`, meterX + meterWidth, 32);
     ctx.fillStyle = "#dbe4dc";
     ctx.beginPath();
     ctx.roundRect(meterX, 40, meterWidth, 9, 5);
@@ -1735,7 +1787,17 @@ export class Game {
     ctx.textAlign = "left";
     ctx.fillStyle = COLORS.muted;
     ctx.font = "bold 9px Trebuchet MS, sans-serif";
-    ctx.fillText("STITCH ORDER", 540, 29);
+    const routeProgress =
+      this.completedSheaves.length === this.level.pattern.length
+        ? `${this.level.pattern.length}/${this.level.pattern.length} COMPLETE`
+        : `NODE ${this.completedSheaves.length + 1}/${this.level.pattern.length}`;
+    ctx.fillText(
+      this.difficultyProfile
+        ? `${this.difficultyProfile.label.toUpperCase()} · ${routeProgress}`
+        : "STITCH ORDER",
+      540,
+      29,
+    );
     const patternX = 546;
     this.level.pattern.forEach((id, index) => {
       const sheave = this.level.sheaves.find((item) => item.id === id);
@@ -1838,8 +1900,11 @@ export class Game {
     } else if (this.state === "levelComplete" || this.state === "gameComplete") {
       objective = "Seam route complete · Every bobbin is safely stitched";
     } else if (this.level.requiresSpoolBeforeWinding && this.collectedSpools.size === 0) {
-      objective = `STEP 1 · ${this.firstSpoolInstruction()} · ` +
-        `${this.thread}/${this.level.threadCapacity} thread`;
+      const routePrefix = this.difficultyProfile
+        ? `NODE 1/${this.level.pattern.length} · `
+        : "";
+      objective = `${routePrefix}STEP 1 · ${this.firstSpoolInstruction()} · ` +
+        `${this.thread}/${this.activeRules.threadCapacity} thread`;
     } else {
       const nextId = this.level.pattern[this.completedSheaves.length];
       const sheave = this.level.sheaves.find((item) => item.id === nextId);
@@ -1848,15 +1913,18 @@ export class Game {
         objective = "All seam sections complete";
       } else {
         const direction = requiredDirection(bobbin) > 0 ? "CW" : "CCW";
-        const lowThread = this.thread <= this.level.lowThreadThreshold;
+        const lowThread = this.thread <= this.activeRules.lowThreadThreshold;
         const gearInputDirection = this.getGearInputDirection(sheave.id);
         const gearHint = this.level.mechanicalLinks
           ? gearInputDirection === null
             ? " · Linked gears counter-rotate"
             : ` · Gear feed ${gearInputDirection > 0 ? "CW" : "CCW"} = target ${direction}`
           : "";
+        const objectivePrefix = this.difficultyProfile
+          ? `NODE ${this.completedSheaves.length + 1}/${this.level.pattern.length} · ${sheave.name} · `
+          : `STEP 2 · Approach & select ${sheave.name} · `;
         objective = this.level.requiresSpoolBeforeWinding
-          ? `STEP 2 · Approach & select ${sheave.name} · Wind ${direction} ` +
+          ? `${objectivePrefix}Wind ${direction} ` +
             `${bobbin.completedSections + 1}/${bobbin.seamPattern.length} · Hold E/click; ` +
             `release between sections${gearHint}`
           : `${this.completedSheaves.length}/${this.level.pattern.length} bobbins · ` +
@@ -1980,6 +2048,31 @@ export class Game {
     ctx.fillStyle = COLORS.muted;
     ctx.font = "14px Trebuchet MS, sans-serif";
     ctx.fillText(subtitle, 400, 270, 370);
+    const hasDifficultySelection = this.state === "ready" && this.level.difficultySettings;
+    if (hasDifficultySelection) {
+      const presets = this.level.difficultySettings.presets;
+      const buttonWidth = 122;
+      const buttonHeight = 40;
+      const buttonGap = 6;
+      const startX = 400 - (presets.length * buttonWidth + (presets.length - 1) * buttonGap) / 2;
+      presets.forEach((preset, index) => {
+        const x = startX + index * (buttonWidth + buttonGap);
+        const selected = preset.id === this.difficultyId;
+        ctx.fillStyle = selected ? "#dce9cf" : "#ebe8d8";
+        ctx.beginPath();
+        ctx.roundRect(x, 282, buttonWidth, buttonHeight, 8);
+        ctx.fill();
+        ctx.strokeStyle = selected ? COLORS.gold : "#c8cfbd";
+        ctx.lineWidth = selected ? 2 : 1;
+        ctx.stroke();
+        ctx.fillStyle = selected ? COLORS.green : COLORS.ink;
+        ctx.font = "bold 9px Trebuchet MS, sans-serif";
+        ctx.fillText(`${index + 1} · ${preset.label.toUpperCase()}`, x + buttonWidth / 2, 297);
+        ctx.fillStyle = COLORS.muted;
+        ctx.font = "8px Trebuchet MS, sans-serif";
+        ctx.fillText(preset.summary, x + buttonWidth / 2, 311);
+      });
+    }
     ctx.fillStyle = COLORS.thread;
     ctx.font = "bold 13px Trebuchet MS, sans-serif";
     let action;
@@ -1993,9 +2086,13 @@ export class Game {
           : "PRESS ENTER FOR THE NEXT LEVEL";
     }
     else if (this.state === "gameComplete") action = "ENTER TO PLAY AGAIN";
-    else if (this.state === "ready") action = "PRESS ENTER TO BEGIN";
+    else if (this.state === "ready") {
+      action = hasDifficultySelection
+        ? "PRESS 1-3 TO CHOOSE  ·  ENTER TO BEGIN"
+        : "PRESS ENTER TO BEGIN";
+    }
     else action = "PRESS ENTER TO CONTINUE";
-    ctx.fillText(action, 400, 315);
+    ctx.fillText(action, 400, hasDifficultySelection ? 336 : 315);
     ctx.textAlign = "left";
   }
 }
