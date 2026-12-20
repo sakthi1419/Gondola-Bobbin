@@ -22,6 +22,7 @@ export class Game {
     this.messageTimer = 0;
     this.errorCount = 0;
     this.completedSheaves = [];
+    this.bobbinStates = new Map();
     this.thread = 0;
     this.collectedSpools = new Set();
     this.player = null;
@@ -36,6 +37,18 @@ export class Game {
     this.player = new Player(WORLD.startX, WORLD.groundY);
     this.thread = this.level.initialThread;
     this.completedSheaves = [];
+    this.bobbinStates = new Map(
+      this.level.sheaves.map((sheave, index) => [
+        sheave.id,
+        {
+          rotation: index * 0.42,
+          angularVelocity: 0.42 + index * 0.04,
+          engaged: false,
+          windingPoints: 0,
+          feedback: 0,
+        },
+      ]),
+    );
     this.collectedSpools = new Set();
     this.errorCount = 0;
     this.state = "ready";
@@ -90,6 +103,7 @@ export class Game {
 
   update(dt) {
     if (this.messageTimer > 0) this.messageTimer = Math.max(0, this.messageTimer - dt);
+    this.updateBobbins(dt);
     if (this.state !== "playing") return;
 
     this.player.update(
@@ -106,6 +120,16 @@ export class Game {
       WORLD.playTop,
     );
     this.collectSpools();
+  }
+
+  updateBobbins(dt) {
+    this.bobbinStates.forEach((bobbin) => {
+      const targetSpeed = bobbin.engaged ? 2.4 : 0.42;
+      const response = 1 - Math.exp(-4.5 * dt);
+      bobbin.angularVelocity += (targetSpeed - bobbin.angularVelocity) * response;
+      bobbin.rotation = (bobbin.rotation + bobbin.angularVelocity * dt) % (Math.PI * 2);
+      bobbin.feedback = Math.max(0, bobbin.feedback - dt * 1.5);
+    });
   }
 
   collectSpools() {
@@ -150,8 +174,12 @@ export class Game {
     }
 
     this.thread -= SHEAVE_COST;
+    const bobbin = this.bobbinStates.get(target.id);
+    bobbin.engaged = true;
+    bobbin.windingPoints += SHEAVE_COST;
+    bobbin.feedback = 1;
     this.completedSheaves.push(nextId);
-    this.setMessage(`${target.name} sheave wound`);
+    this.setMessage(`${target.name} bobbin activated — ${SHEAVE_COST} winding points`);
     if (this.completedSheaves.length === this.level.pattern.length) {
       this.finishLevel();
     }
@@ -464,6 +492,22 @@ export class Game {
 
   drawCable() {
     const ctx = this.ctx;
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "rgba(45, 70, 83, 0.92)";
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(27, 385);
+    ctx.lineTo(773, 385);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(202, 221, 218, 0.92)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(27, 383);
+    ctx.lineTo(773, 383);
+    ctx.stroke();
+    ctx.restore();
+
     const points = [{ x: WORLD.startX + 10, y: 385 }];
     this.completedSheaves.forEach((id) => {
       const sheave = this.level.sheaves.find((item) => item.id === id);
@@ -547,9 +591,24 @@ export class Game {
     this.level.sheaves.forEach((sheave) => {
       const complete = this.completedSheaves.includes(sheave.id);
       const isNext = sheave.id === nextId && this.state === "playing";
+      const bobbin = this.bobbinStates.get(sheave.id);
       const y = 385;
       ctx.save();
       ctx.translate(sheave.x, y);
+      if (bobbin.feedback > 0) {
+        const progress = 1 - bobbin.feedback;
+        ctx.globalAlpha = bobbin.feedback;
+        ctx.strokeStyle = "#ffe08a";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, 25 + progress * 13, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "#fff0b7";
+        ctx.font = "bold 9px Trebuchet MS, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("ENGAGED", 0, -40 - progress * 8);
+        ctx.globalAlpha = 1;
+      }
       if (isNext) {
         ctx.strokeStyle = "rgba(246, 212, 125, 0.9)";
         ctx.lineWidth = 3;
@@ -562,15 +621,49 @@ export class Game {
       ctx.beginPath();
       ctx.arc(0, 0, 22, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "#d1b77b";
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#d9e3dd";
+      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.arc(0, 0, 18, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = "#d9d4b8";
+
+      ctx.save();
+      ctx.rotate(bobbin.rotation);
+      ctx.strokeStyle = complete ? "#f0bd69" : "#c5d5d4";
+      ctx.lineWidth = 2;
+      for (let spoke = 0; spoke < 8; spoke += 1) {
+        const angle = (spoke / 8) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(angle) * 7, Math.sin(angle) * 7);
+        ctx.lineTo(Math.cos(angle) * 16, Math.sin(angle) * 16);
+        ctx.stroke();
+        ctx.fillStyle = "#f0d998";
+        ctx.beginPath();
+        ctx.arc(Math.cos(angle) * 18, Math.sin(angle) * 18, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      if (bobbin.windingPoints > 0) {
+        ctx.strokeStyle = COLORS.thread;
+        ctx.lineWidth = 2;
+        const turns = Math.min(3, bobbin.windingPoints);
+        for (let turn = 0; turn < turns; turn += 1) {
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 7 + turn * 1.7, 3.5 + turn * 0.4, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      ctx.fillStyle = complete ? "#efd7a0" : "#d9e5dd";
       ctx.beginPath();
-      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.arc(0, 0, 6, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = "#526c78";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 3, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.fillStyle = "#516e52";
       ctx.beginPath();
       ctx.ellipse(-4, -26, 6, 3, -0.6, 0, Math.PI * 2);
@@ -580,6 +673,7 @@ export class Game {
       ctx.font = "bold 11px Trebuchet MS, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
+      ctx.fillStyle = COLORS.ink;
       ctx.fillText(sheave.glyph, 0, 1);
       ctx.fillStyle = "rgba(38, 63, 47, 0.85)";
       ctx.font = "bold 10px Trebuchet MS, sans-serif";
