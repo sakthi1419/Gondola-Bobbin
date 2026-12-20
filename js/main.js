@@ -259,27 +259,34 @@ menu.hidden = false;
 document.body.classList.add("menu-open");
 document.querySelector('[data-action="play"]').focus();
 
+const SIMULATION_STEP = 1 / 60;
+const MAX_FRAME_DELTA = 0.1;
 let previousTime = 0;
+let accumulator = 0;
 
 function frame(timestamp) {
   const elapsed = previousTime === 0 ? 0 : (timestamp - previousTime) / 1000;
   previousTime = timestamp;
-  if (!menuOpen) game.update(Math.min(elapsed, 1 / 30));
-  const machineActivity =
-    game.state === "playing"
-      ? Array.from(game.bobbinStates.values()).reduce(
-          (activity, bobbin) =>
-            Math.max(
-              activity,
-              bobbin.isWinding
-                ? 1
-                : bobbin.engaged
-                  ? 0.18
-                  : bobbin.coupledMomentum * 0.75,
-            ),
-          0,
-        )
-      : 0;
+  if (menuOpen) {
+    accumulator = 0;
+  } else {
+    accumulator = Math.min(accumulator + Math.min(elapsed, MAX_FRAME_DELTA), MAX_FRAME_DELTA);
+    while (accumulator >= SIMULATION_STEP) {
+      game.update(SIMULATION_STEP);
+      accumulator -= SIMULATION_STEP;
+    }
+  }
+  let machineActivity = 0;
+  if (game.state === "playing") {
+    for (const bobbin of game.bobbinStates.values()) {
+      const activity = bobbin.isWinding
+        ? 1
+        : bobbin.engaged
+          ? 0.18
+          : bobbin.coupledMomentum * 0.75;
+      machineActivity = Math.max(machineActivity, activity);
+    }
+  }
   audio.setWinding(game.state === "playing" && Boolean(game.windingInput));
   audio.setMechanicalActivity(machineActivity);
   observeProgress();

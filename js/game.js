@@ -811,14 +811,16 @@ export class Game {
   }
 
   updateParticles(dt) {
-    this.particles.forEach((particle) => {
+    let remaining = 0;
+    for (const particle of this.particles) {
       particle.x += particle.vx * dt;
       particle.y += particle.vy * dt;
       particle.vy += 46 * dt;
       particle.vx *= Math.exp(-1.35 * dt);
       particle.life -= dt;
-    });
-    this.particles = this.particles.filter((particle) => particle.life > 0);
+      if (particle.life > 0) this.particles[remaining++] = particle;
+    }
+    this.particles.length = remaining;
   }
 
   setMessage(text) {
