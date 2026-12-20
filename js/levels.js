@@ -29,7 +29,7 @@ export const LEVELS = [
   {
     name: "Moss & Moonflower",
     subtitle: "Cross the moonlit ridge's four linked sheave rings",
-    instruction: "Collect every spool, then follow the four-step patterns in order.",
+    instruction: "Collect every spool; follow each seam as linked gears reverse rotation.",
     cloudDrift: 1,
     requiresSpoolBeforeWinding: true,
     environment: {
@@ -50,9 +50,9 @@ export const LEVELS = [
       },
     },
     mechanicalLinks: [
-      ["willow", "clover"],
-      ["clover", "moss"],
-      ["moss", "moonflower"],
+      { from: "willow", to: "clover", direction: -1, speedRatio: 1 },
+      { from: "clover", to: "moss", direction: -1, speedRatio: 1 },
+      { from: "moss", to: "moonflower", direction: -1, speedRatio: 1 },
     ],
     playerStart: { x: 48, groundY: 420 },
     boundaries: { left: 8, right: 792, top: 124, bottom: 420 },
@@ -75,7 +75,7 @@ export const LEVELS = [
         x: 345,
         glyph: "O",
         name: "Clover",
-        seamPattern: ["cw", "ccw", "cw", "ccw"],
+        seamPattern: ["ccw", "cw", "cw", "cw"],
       },
       {
         id: "moss",
@@ -89,7 +89,7 @@ export const LEVELS = [
         x: 690,
         glyph: "+",
         name: "Moonflower",
-        seamPattern: ["cw", "ccw", "cw", "ccw"],
+        seamPattern: ["ccw", "cw", "ccw", "cw"],
       },
     ],
     pattern: ["willow", "clover", "moss", "moonflower"],

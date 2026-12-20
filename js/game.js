@@ -59,6 +59,11 @@ export class Game {
     this.levelStartScore = this.score;
     this.solidColliders = getLevelColliders(this.level);
     this.player = new Player(this.level.playerStart.x, this.level.playerStart.groundY);
+    this.gearDriverId =
+      this.level.mechanicalLinks && this.level.mechanicalLinks.length > 0
+        ? this.level.mechanicalLinks[0].from
+        : null;
+    this.gearMomentum = 0;
     this.thread = Math.min(this.level.initialThread, this.level.threadCapacity);
     this.timeRemaining = this.level.timeLimit;
     this.completedSheaves = [];
@@ -69,6 +74,9 @@ export class Game {
           rotation: index * 0.42,
           angularVelocity: 0.42 + index * 0.04,
           rotationDirection: 1,
+          coupledMomentum: 0,
+          coupledFrom: null,
+          isGearDriver: false,
           windingDirection: 1,
           seamPattern: [...sheave.seamPattern],
           completedSections: 0,
@@ -324,6 +332,24 @@ export class Game {
     return `collect the +${firstSpool.amount} spool before winding ${firstSheave.name}`;
   }
 
+  getGearInputDirection(sheaveId) {
+    if (
+      !this.gearDriverId ||
+      this.gearMomentum <= 0.05 ||
+      !this.level.mechanicalLinks
+    ) {
+      return null;
+    }
+    const driver = this.bobbinStates.get(this.gearDriverId);
+    if (!driver) return null;
+    const link = this.level.mechanicalLinks.find(
+      (item) =>
+        (item.from === this.gearDriverId && item.to === sheaveId) ||
+        (item.to === this.gearDriverId && item.from === sheaveId),
+    );
+    return link ? driver.rotationDirection * link.direction : null;
+  }
+
   stopWinding(source) {
     if (!this.windingInput || (source && this.windingInput.source !== source)) return;
     const bobbin = this.bobbinStates.get(this.windingInput.sheaveId);
@@ -363,6 +389,8 @@ export class Game {
     bobbin.isWinding = true;
     bobbin.windingDirection = this.windingInput.direction;
     bobbin.rotationDirection = this.windingInput.direction;
+    this.gearDriverId = nextId;
+    this.gearMomentum = 1;
     bobbin.sectionProgress = Math.min(
       1,
       bobbin.sectionProgress + dt / SECTION_WINDING_SECONDS,
@@ -447,16 +475,100 @@ export class Game {
   }
 
   updateBobbins(dt) {
+    if (this.level.mechanicalLinks) {
+      this.updateGearTrain(dt);
+    } else {
+      this.bobbinStates.forEach((bobbin) => {
+        const targetSpeed = bobbin.engaged ? 2.4 : bobbin.isWinding ? 1.8 : 0.42;
+        const response = 1 - Math.exp(-4.5 * dt);
+        bobbin.angularVelocity += (targetSpeed - bobbin.angularVelocity) * response;
+      });
+    }
     this.bobbinStates.forEach((bobbin) => {
-      const targetSpeed = bobbin.engaged ? 2.4 : bobbin.isWinding ? 1.8 : 0.42;
-      const response = 1 - Math.exp(-4.5 * dt);
-      bobbin.angularVelocity += (targetSpeed - bobbin.angularVelocity) * response;
       bobbin.rotation =
         (bobbin.rotation + bobbin.angularVelocity * bobbin.rotationDirection * dt + Math.PI * 2) %
         (Math.PI * 2);
       bobbin.feedback = Math.max(0, bobbin.feedback - dt * 1.5);
       bobbin.errorFeedback = Math.max(0, bobbin.errorFeedback - dt * 1.8);
     });
+  }
+
+  updateGearTrain(dt) {
+    this.bobbinStates.forEach((bobbin) => {
+      bobbin.coupledMomentum = Math.max(0, bobbin.coupledMomentum - dt * 1.6);
+      bobbin.coupledFrom = null;
+      bobbin.isGearDriver = false;
+    });
+
+    if (this.windingInput) {
+      this.gearDriverId = this.windingInput.sheaveId;
+      this.gearMomentum = 1;
+    } else {
+      this.gearMomentum = Math.max(0, this.gearMomentum - dt * 1.5);
+    }
+
+    const driver = this.bobbinStates.get(this.gearDriverId);
+    if (!driver) {
+      this.updateFreeBobbins(dt);
+      return;
+    }
+    if (driver.engaged) this.gearMomentum = 1;
+
+    const momentum = this.gearMomentum;
+    driver.isGearDriver = momentum > 0.02;
+    driver.coupledMomentum = momentum;
+    this.easeBobbinSpeed(driver, dt);
+    const queue = [{ id: this.gearDriverId, direction: driver.rotationDirection, ratio: 1 }];
+    const visited = new Set([this.gearDriverId]);
+
+    while (queue.length > 0) {
+      const current = queue.shift();
+      this.level.mechanicalLinks.forEach((link) => {
+        let nextId;
+        let ratio;
+        if (link.from === current.id) {
+          nextId = link.to;
+          ratio = link.speedRatio;
+        } else if (link.to === current.id) {
+          nextId = link.from;
+          ratio = 1 / link.speedRatio;
+        } else {
+          return;
+        }
+        if (visited.has(nextId)) return;
+        const next = this.bobbinStates.get(nextId);
+        if (!next) return;
+
+        visited.add(nextId);
+        const transfer = momentum;
+        const direction = current.direction * link.direction;
+        const speedRatio = current.ratio * ratio;
+        const idleSpeed = next.engaged ? 2.4 : next.isWinding ? 1.8 : 0.42;
+        const drivenSpeed = driver.angularVelocity * speedRatio;
+        const targetSpeed = idleSpeed + (drivenSpeed - idleSpeed) * transfer;
+        const response = 1 - Math.exp(-9 * dt);
+
+        next.angularVelocity += (targetSpeed - next.angularVelocity) * response;
+        next.rotationDirection = direction;
+        next.coupledMomentum = transfer;
+        next.coupledFrom = current.id;
+        queue.push({ id: nextId, direction, ratio: speedRatio });
+      });
+    }
+
+    this.bobbinStates.forEach((bobbin, id) => {
+      if (!visited.has(id)) this.easeBobbinSpeed(bobbin, dt);
+    });
+  }
+
+  updateFreeBobbins(dt) {
+    this.bobbinStates.forEach((bobbin) => this.easeBobbinSpeed(bobbin, dt));
+  }
+
+  easeBobbinSpeed(bobbin, dt) {
+    const targetSpeed = bobbin.engaged ? 2.4 : bobbin.isWinding ? 1.8 : 0.42;
+    const response = 1 - Math.exp(-4.5 * dt);
+    bobbin.angularVelocity += (targetSpeed - bobbin.angularVelocity) * response;
   }
 
   collectSpools() {
@@ -959,14 +1071,20 @@ export class Game {
 
   drawMechanicalLinks() {
     const ctx = this.ctx;
-    this.level.mechanicalLinks.forEach(([fromId, toId], index) => {
-      const from = this.level.sheaves.find((sheave) => sheave.id === fromId);
-      const to = this.level.sheaves.find((sheave) => sheave.id === toId);
-      if (!from || !to) return;
+    this.level.mechanicalLinks.forEach((link, index) => {
+      const from = this.level.sheaves.find((sheave) => sheave.id === link.from);
+      const to = this.level.sheaves.find((sheave) => sheave.id === link.to);
+      const fromBobbin = this.bobbinStates.get(link.from);
+      const toBobbin = this.bobbinStates.get(link.to);
+      if (!from || !to || !fromBobbin || !toBobbin) return;
       const startX = from.x + 20;
       const endX = to.x - 20;
       const middleX = (startX + endX) / 2;
       const middleY = this.level.sheaveY - 35 - (index % 2) * 9;
+      const transfer = Math.max(fromBobbin.coupledMomentum, toBobbin.coupledMomentum);
+      const fromDirection = fromBobbin.rotationDirection > 0 ? "CW" : "CCW";
+      const toDirection =
+        fromBobbin.rotationDirection * link.direction > 0 ? "CW" : "CCW";
       ctx.save();
       ctx.lineCap = "round";
       ctx.beginPath();
@@ -975,20 +1093,23 @@ export class Game {
       ctx.strokeStyle = "rgba(25, 45, 70, 0.8)";
       ctx.lineWidth = 8;
       ctx.stroke();
-      ctx.strokeStyle = "rgba(125, 210, 196, 0.95)";
-      ctx.lineWidth = 3;
+      ctx.strokeStyle =
+        transfer > 0.05
+          ? `rgba(146, 235, 206, ${0.55 + transfer * 0.4})`
+          : "rgba(125, 210, 196, 0.72)";
+      ctx.lineWidth = 2 + transfer * 2;
       ctx.setLineDash([6, 5]);
-      ctx.lineDashOffset = (performance.now() / 45) * (index % 2 ? -1 : 1);
+      ctx.lineDashOffset = -fromBobbin.rotation * link.direction * 5;
       ctx.stroke();
       ctx.setLineDash([]);
 
       ctx.translate(middleX, middleY);
-      ctx.rotate((performance.now() / 1000) * (index % 2 ? -0.8 : 0.8));
-      ctx.fillStyle = "#294564";
+      ctx.rotate(fromBobbin.rotation * link.direction * link.speedRatio);
+      ctx.fillStyle = transfer > 0.05 ? "#947550" : "#294564";
       ctx.beginPath();
       ctx.arc(0, 0, 10, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "#c1dfd5";
+      ctx.strokeStyle = transfer > 0.05 ? "#fff0a8" : "#c1dfd5";
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, 0, 7, 0, Math.PI * 2);
@@ -1000,6 +1121,23 @@ export class Game {
         ctx.lineTo(Math.cos(angle) * 7, Math.sin(angle) * 7);
         ctx.stroke();
       }
+      ctx.rotate(-fromBobbin.rotation * link.direction * link.speedRatio);
+      ctx.fillStyle = transfer > 0.05 ? "#fff0a8" : "#d7e6df";
+      ctx.font = "bold 7px Trebuchet MS, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        transfer > 0.05
+          ? `${fromDirection}/${toDirection} ${Math.round(transfer * 100)}%`
+          : `${fromDirection}/${toDirection}`,
+        0,
+        -14,
+      );
+      ctx.fillStyle = "#d7e6df";
+      ctx.fillText(
+        `${link.speedRatio.toFixed(1)}:1 · ${toBobbin.angularVelocity.toFixed(1)}`,
+        0,
+        20,
+      );
       ctx.restore();
     });
   }
@@ -1150,6 +1288,18 @@ export class Game {
         ctx.beginPath();
         ctx.arc(0, 0, 39 + Math.sin(performance.now() / 220) * 2, 0, Math.PI * 2);
         ctx.stroke();
+      }
+      if (bobbin.coupledMomentum > 0.05) {
+        const alpha = Math.min(0.82, 0.2 + bobbin.coupledMomentum * 0.62);
+        ctx.strokeStyle = bobbin.isGearDriver
+          ? `rgba(255, 195, 112, ${alpha})`
+          : `rgba(112, 223, 201, ${alpha})`;
+        ctx.lineWidth = bobbin.isGearDriver ? 3 : 2;
+        ctx.setLineDash([2, 3]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 43, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
       if (hovered) {
         ctx.strokeStyle = "rgba(255, 246, 205, 0.9)";
@@ -1575,12 +1725,20 @@ export class Game {
       } else {
         const direction = requiredDirection(bobbin) > 0 ? "CW" : "CCW";
         const lowThread = this.thread <= this.level.lowThreadThreshold;
+        const gearInputDirection = this.getGearInputDirection(sheave.id);
+        const gearHint = this.level.mechanicalLinks
+          ? gearInputDirection === null
+            ? " · Linked gears counter-rotate"
+            : ` · Gear feed ${gearInputDirection > 0 ? "CW" : "CCW"} = target ${direction}`
+          : "";
         objective = this.level.requiresSpoolBeforeWinding
           ? `STEP 2 · Approach & select ${sheave.name} · Wind ${direction} ` +
-            `${bobbin.completedSections + 1}/${bobbin.seamPattern.length} · Hold E/click; release between sections`
+            `${bobbin.completedSections + 1}/${bobbin.seamPattern.length} · Hold E/click; ` +
+            `release between sections${gearHint}`
           : `${this.completedSheaves.length}/${this.level.pattern.length} bobbins · ` +
             `Next ${sheave.name}: ${direction} section ${bobbin.completedSections + 1}/` +
-            `${bobbin.seamPattern.length} · ${lowThread ? "LOW THREAD — " : ""}collect spools`;
+            `${bobbin.seamPattern.length} · ${lowThread ? "LOW THREAD — " : ""}collect spools` +
+            gearHint;
       }
     }
     ctx.fillStyle = COLORS.ink;
@@ -1619,15 +1777,24 @@ export class Game {
     } else if (activeBobbin) {
       const direction = directionName(activeBobbin.windingDirection).toUpperCase();
       const sheave = this.level.sheaves.find((item) => item.id === this.windingInput.sheaveId);
+      const transferStatus = this.level.mechanicalLinks
+        ? ` · GEAR TRAIN ${Math.round(activeBobbin.coupledMomentum * 100)}%`
+        : "";
       status =
         `${sheave.name}  ·  SECTION ${activeBobbin.completedSections + 1}/` +
         `${activeBobbin.seamPattern.length} ${direction}  ·  ` +
-        `${Math.round(activeBobbin.sectionProgress * 100)}%`;
+        `${Math.round(activeBobbin.sectionProgress * 100)}%${transferStatus}`;
     } else if (next && bobbin) {
+      const gearInputDirection = this.getGearInputDirection(next.id);
+      const gearStatus = this.level.mechanicalLinks
+        ? gearInputDirection === null
+          ? "  ·  LINKED GEARS COUNTER-ROTATE"
+          : `  ·  GEAR FEED ${gearInputDirection > 0 ? "CW" : "CCW"}`
+        : "";
       status =
         `NEXT  ${next.name.toUpperCase()}  ·  SECTION ${bobbin.completedSections + 1}/` +
         `${bobbin.seamPattern.length} ${directionName(requiredDirection(bobbin)).toUpperCase()}` +
-        "  ·  HOLD E OR CLICK TO WIND";
+        `  ·  HOLD E OR CLICK TO WIND${gearStatus}`;
     } else {
       status = "All line sections complete";
     }
