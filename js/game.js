@@ -77,6 +77,8 @@ export class Game {
     }
     this.keys.clear();
     this.levelStartScore = this.score;
+    this.lastLevelBonus = 0;
+    this.lastCompletedLevelName = "";
     this.solidColliders = getLevelColliders(this.level);
     this.player = new Player(this.level.playerStart.x, this.level.playerStart.groundY);
     const crosswind =
@@ -725,8 +727,9 @@ export class Game {
   }
 
   finishLevel() {
-    const levelBonus = 100 + this.thread * 5 - this.errorCount * 10;
-    this.score += Math.max(0, levelBonus);
+    this.lastLevelBonus = Math.max(0, 100 + this.thread * 5 - this.errorCount * 10);
+    this.lastCompletedLevelName = this.level.name;
+    this.score += this.lastLevelBonus;
     this.state = this.levelIndex + 1 < LEVELS.length ? "levelComplete" : "gameComplete";
     this.message = "";
   }
@@ -2007,21 +2010,47 @@ export class Game {
 
   drawOverlay() {
     const ctx = this.ctx;
-    ctx.fillStyle = "rgba(25, 49, 39, 0.5)";
+    const victory = this.state === "levelComplete" || this.state === "gameComplete";
+    const gameOver = this.state === "outOfThread" || this.state === "timeExpired";
+    const accent = victory ? "#c99738" : gameOver ? "#bb6253" : "#8aa28b";
+    const panelGradient = ctx.createLinearGradient(0, 159, 0, 349);
+    panelGradient.addColorStop(0, victory ? "#fff9e7" : gameOver ? "#fff4ee" : "#fbf8eb");
+    panelGradient.addColorStop(1, victory ? "#f5ebcb" : gameOver ? "#f1dfd5" : "#e8efdf");
+
+    ctx.fillStyle = victory
+      ? "rgba(25, 49, 39, 0.44)"
+      : gameOver
+        ? "rgba(42, 37, 39, 0.58)"
+        : "rgba(25, 49, 39, 0.5)";
     ctx.fillRect(0, 0, WORLD.width, WORLD.height);
-    ctx.fillStyle = "#f7f0dc";
+    ctx.fillStyle = panelGradient;
     ctx.beginPath();
     ctx.roundRect(190, 159, 420, 190, 22);
     ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = victory || gameOver ? 2 : 1;
+    ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.roundRect(190, 159, 420, 7, 5);
+    ctx.fill();
     ctx.textAlign = "center";
-    ctx.fillStyle = COLORS.green;
+    ctx.fillStyle = victory ? COLORS.green : gameOver ? COLORS.thread : COLORS.green;
     ctx.font = "bold 10px Trebuchet MS, sans-serif";
-    ctx.fillText("GONDOLA BOBBIN  •  G0974", 400, 193);
+    const eyebrow = victory
+      ? this.state === "gameComplete"
+        ? "VICTORY · ALL ROUTES COMPLETE"
+        : "LEVEL COMPLETE"
+      : gameOver
+        ? "GAME OVER"
+        : "GONDOLA BOBBIN  ·  G0974";
+    ctx.fillText(eyebrow, 400, 193);
     ctx.fillStyle = COLORS.ink;
     ctx.font = "bold 29px Georgia, serif";
 
     let title;
     let subtitle;
+    let detail = "";
     if (this.state === "ready") {
       title = this.level.name;
       subtitle = this.level.instruction;
@@ -2030,24 +2059,42 @@ export class Game {
       subtitle = "Your worker, winding progress, and countdown are safely on hold.";
     } else if (this.state === "timeExpired") {
       title = "Time is up";
-      subtitle = "The seam is unfinished. Retry the level and follow the stitch order.";
+      subtitle = `LEVEL ${this.levelIndex + 1} · ${this.level.name}${
+        this.difficultyProfile ? ` · ${this.difficultyProfile.label.toUpperCase()}` : ""
+      }`;
+      detail =
+        `${this.completedSheaves.length}/${this.level.pattern.length} nodes complete · ` +
+        `${this.thread}/${this.activeRules.threadCapacity} thread · Score ${this.score}`;
     } else if (this.state === "outOfThread") {
-      title = "Thread spool empty";
-      subtitle = "The seam is incomplete. Restart the level and collect every thread spool.";
+      title = "Thread depleted";
+      subtitle = `LEVEL ${this.levelIndex + 1} · ${this.level.name}${
+        this.difficultyProfile ? ` · ${this.difficultyProfile.label.toUpperCase()}` : ""
+      }`;
+      detail =
+        `${this.completedSheaves.length}/${this.level.pattern.length} nodes complete · ` +
+        `${this.thread}/${this.activeRules.threadCapacity} thread · Score ${this.score}`;
     } else if (this.state === "levelComplete") {
-      title = this.levelIndex === 0 ? "Fern's line is stitched!" : "A lovely line!";
-      subtitle =
-        this.levelIndex === 0
-          ? `Level 1 victory · Fern's seam is secure · Score: ${this.score}`
-          : `Level score added. Total score: ${this.score}`;
+      title = this.levelIndex === 0 ? "Fern's line is stitched!" : "Level complete!";
+      subtitle = `LEVEL ${this.levelIndex + 1} · ${this.lastCompletedLevelName || this.level.name}`;
+      detail = `+${this.lastLevelBonus} level bonus · Total score ${this.score} · ${this.thread} thread left`;
     } else {
       title = "The valley is stitched!";
-      subtitle = `Both gondola lines are safe. Final score: ${this.score}`;
+      subtitle = `LEVEL ${this.levelIndex + 1} · ${this.lastCompletedLevelName || this.level.name}${
+        this.difficultyProfile ? ` · ${this.difficultyProfile.label.toUpperCase()}` : ""
+      }`;
+      detail =
+        `${this.completedSheaves.length}/${this.level.pattern.length} nodes complete · ` +
+        `Final score ${this.score} · ${this.thread} thread left`;
     }
     ctx.fillText(title, 400, 238);
     ctx.fillStyle = COLORS.muted;
     ctx.font = "14px Trebuchet MS, sans-serif";
     ctx.fillText(subtitle, 400, 270, 370);
+    if (detail) {
+      ctx.fillStyle = victory ? COLORS.green : gameOver ? COLORS.thread : COLORS.muted;
+      ctx.font = "bold 11px Trebuchet MS, sans-serif";
+      ctx.fillText(detail, 400, 294, 390);
+    }
     const hasDifficultySelection = this.state === "ready" && this.level.difficultySettings;
     if (hasDifficultySelection) {
       const presets = this.level.difficultySettings.presets;
@@ -2078,21 +2125,25 @@ export class Game {
     let action;
     if (this.state === "paused") action = "PRESS P OR ESC TO RESUME";
     else if (this.state === "outOfThread" || this.state === "timeExpired") {
-      action = "PRESS ENTER TO RETRY LEVEL";
+      action = "ENTER TO RETRY  ·  R TO RESTART NOW";
     } else if (this.state === "levelComplete") {
       action =
         this.levelIndex === 0
-          ? "ENTER FOR NEXT LEVEL  ·  R TO REPLAY"
-          : "PRESS ENTER FOR THE NEXT LEVEL";
+          ? "ENTER FOR NEXT LEVEL  ·  R TO REPLAY LEVEL"
+          : "ENTER TO CONTINUE  ·  R TO REPLAY LEVEL";
     }
-    else if (this.state === "gameComplete") action = "ENTER TO PLAY AGAIN";
+    else if (this.state === "gameComplete") action = "ENTER FOR NEW GAME  ·  R TO REPLAY LEVEL";
     else if (this.state === "ready") {
       action = hasDifficultySelection
         ? "PRESS 1-3 TO CHOOSE  ·  ENTER TO BEGIN"
         : "PRESS ENTER TO BEGIN";
     }
     else action = "PRESS ENTER TO CONTINUE";
-    ctx.fillText(action, 400, hasDifficultySelection ? 336 : 315);
+    ctx.fillText(
+      action,
+      400,
+      hasDifficultySelection ? 336 : victory || gameOver ? 327 : 315,
+    );
     ctx.textAlign = "left";
   }
 }
