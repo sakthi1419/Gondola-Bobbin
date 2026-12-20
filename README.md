@@ -13,6 +13,7 @@ Serve the project directory with any static web server (ES modules are not relia
 - **W / A / S / D** or **Arrow keys**: move
 - **Space**: hop
 - **Hold E** or **click and hold a bobbin**: wind the next bobbin in the seam pattern
+- **Click a bobbin**: select it; **drag while winding** to position the visible thread strand
 - **Shift + E** or **right-click and hold a bobbin**: reverse winding direction
 - **Enter**: start or continue
 - **R**: restart the current level

@@ -35,6 +35,8 @@ export class Game {
     this.bobbinStates = new Map();
     this.windingInput = null;
     this.pointerPosition = null;
+    this.pointerDrag = null;
+    this.selectedSheaveId = null;
     this.thread = 0;
     this.collectedSpools = new Set();
     this.player = null;
@@ -70,6 +72,9 @@ export class Game {
       ]),
     );
     this.windingInput = null;
+    this.pointerDrag = null;
+    this.pointerPosition = null;
+    this.selectedSheaveId = null;
     this.collectedSpools = new Set();
     this.spoolWarnings = new Set();
     this.errorCount = 0;
@@ -127,6 +132,7 @@ export class Game {
 
   clearKeys() {
     this.keys.clear();
+    this.handlePointerUp();
     this.windingInput = null;
     this.bobbinStates.forEach((bobbin) => {
       bobbin.isWinding = false;
@@ -134,28 +140,57 @@ export class Game {
   }
 
   handlePointerDown(event) {
-    if (this.state !== "playing" || ![0, 2].includes(event.button)) return;
+    if (![0, 2].includes(event.button)) return;
     event.preventDefault();
     const point = this.getPointerPosition(event);
     this.pointerPosition = point;
+    if (this.state !== "playing") return;
     const clickedSheave = this.level.sheaves.find(
       (sheave) => Math.hypot(point.x - sheave.x, point.y - 385) <= 28,
     );
+    this.selectedSheaveId = clickedSheave ? clickedSheave.id : null;
     if (!clickedSheave) return;
+    this.pointerDrag = {
+      pointerId: event.pointerId,
+      sheaveId: clickedSheave.id,
+      position: point,
+    };
+    if (typeof this.canvas.setPointerCapture === "function") {
+      this.canvas.setPointerCapture(event.pointerId);
+    }
     this.beginWinding(clickedSheave.id, event.button === 2 ? -1 : 1, "mouse");
   }
 
   handlePointerMove(event) {
+    if (this.pointerDrag && event.pointerId !== this.pointerDrag.pointerId) return;
     this.pointerPosition = this.getPointerPosition(event);
+    if (this.pointerDrag) this.pointerDrag.position = this.pointerPosition;
   }
 
   handlePointerLeave() {
+    if (this.pointerDrag) return;
     this.pointerPosition = null;
-    this.stopWinding("mouse");
   }
 
-  handlePointerUp() {
+  handlePointerUp(event) {
+    if (
+      this.pointerDrag &&
+      event &&
+      event.pointerId !== this.pointerDrag.pointerId
+    ) {
+      return;
+    }
+    const drag = this.pointerDrag;
+    this.pointerDrag = null;
     this.stopWinding("mouse");
+    if (
+      drag &&
+      typeof this.canvas.hasPointerCapture === "function" &&
+      typeof this.canvas.releasePointerCapture === "function" &&
+      this.canvas.hasPointerCapture(drag.pointerId)
+    ) {
+      this.canvas.releasePointerCapture(drag.pointerId);
+    }
   }
 
   getPointerPosition(event) {
@@ -194,6 +229,7 @@ export class Game {
   }
 
   beginWinding(sheaveId, direction, source) {
+    if (this.windingInput && this.windingInput.source !== source) return;
     const nextId = this.level.pattern[this.completedSheaves.length];
     if (!nextId || this.state !== "playing") return;
     if (sheaveId !== nextId) {
@@ -205,6 +241,7 @@ export class Game {
     }
 
     const sheave = this.level.sheaves.find((item) => item.id === sheaveId);
+    this.selectedSheaveId = sheaveId;
     const center = this.player.center;
     if (Math.hypot(center.x - sheave.x, center.y - 385) > INTERACTION_RADIUS) {
       this.setMessage(`Move closer to the ${sheave.name} bobbin`);
@@ -753,8 +790,16 @@ export class Game {
       y: this.player.y + 22,
     };
     const to = { x: sheave.x, y: 385 };
-    const controlX = (from.x + to.x) / 2;
-    const controlY = (from.y + to.y) / 2 - this.windingInput.direction * 18;
+    const dragPoint =
+      this.windingInput.source === "mouse" &&
+      this.pointerDrag &&
+      this.pointerDrag.sheaveId === this.windingInput.sheaveId
+        ? this.pointerDrag.position
+        : null;
+    const controlX = dragPoint ? dragPoint.x : (from.x + to.x) / 2;
+    const controlY = dragPoint
+      ? dragPoint.y
+      : (from.y + to.y) / 2 - this.windingInput.direction * 18;
     const ctx = this.ctx;
 
     ctx.save();
@@ -839,6 +884,7 @@ export class Game {
       const hovered =
         this.pointerPosition &&
         Math.hypot(this.pointerPosition.x - sheave.x, this.pointerPosition.y - 385) <= 28;
+      const selected = this.selectedSheaveId === sheave.id;
       const y = 385;
       ctx.save();
       ctx.translate(sheave.x, y);
@@ -888,6 +934,22 @@ export class Game {
           ctx.textAlign = "center";
           ctx.fillText("HOLD TO WIND", 0, -39);
         }
+      }
+      if (selected) {
+        ctx.strokeStyle = "rgba(255, 224, 138, 0.95)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 50, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = COLORS.cream;
+        ctx.font = "bold 9px Trebuchet MS, sans-serif";
+        ctx.textAlign = "center";
+        const dragActive =
+          this.pointerDrag &&
+          this.pointerDrag.sheaveId === sheave.id &&
+          this.windingInput &&
+          this.windingInput.source === "mouse";
+        ctx.fillText(dragActive ? "DRAG TO POSITION THREAD" : "SELECTED", 0, -57);
       }
       this.drawSeamTargets(bobbin);
 

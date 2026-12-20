@@ -63,7 +63,7 @@ canvas {
   height: auto;
   aspect-ratio: 8 / 5;
   outline: none;
-  touch-action: manipulation;
+  touch-action: none;
 }
 
 canvas:focus-visible {

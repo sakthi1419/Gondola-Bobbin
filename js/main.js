@@ -28,7 +28,7 @@ canvas.addEventListener("pointerdown", (event) => {
 canvas.addEventListener("pointermove", (event) => game.handlePointerMove(event));
 canvas.addEventListener("pointerleave", () => game.handlePointerLeave());
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
-window.addEventListener("pointerup", () => game.handlePointerUp());
-window.addEventListener("pointercancel", () => game.handlePointerUp());
+window.addEventListener("pointerup", (event) => game.handlePointerUp(event));
+window.addEventListener("pointercancel", (event) => game.handlePointerUp(event));
 
 requestAnimationFrame(frame);
