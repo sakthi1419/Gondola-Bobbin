@@ -29,7 +29,7 @@ export class Player {
     this.hopTime = 0;
   }
 
-  update(dt, input, obstacles, groundY, worldWidth, playTop) {
+  update(dt, input, colliders, groundY, worldWidth, playTop) {
     let horizontal = Number(input.right) - Number(input.left);
     let vertical = Number(input.down) - Number(input.up);
     const magnitude = Math.hypot(horizontal, vertical);
@@ -53,10 +53,10 @@ export class Player {
 
     const previousX = this.x;
     this.x = Math.max(8, Math.min(worldWidth - this.width - 8, this.x + this.vx * dt));
-    for (const obstacle of obstacles) {
-      if (!overlaps(this, obstacle)) continue;
-      if (this.vx > 0) this.x = obstacle.x - this.width;
-      else if (this.vx < 0) this.x = obstacle.x + obstacle.width;
+    for (const collider of colliders) {
+      if (!overlaps(this, collider)) continue;
+      if (this.vx > 0) this.x = collider.x - this.width;
+      else if (this.vx < 0) this.x = collider.x + collider.width;
       this.vx = 0;
     }
     if (this.x === 8 || this.x === worldWidth - this.width - 8) this.vx = 0;
@@ -64,10 +64,10 @@ export class Player {
 
     const previousY = this.y;
     this.y = Math.max(playTop, Math.min(groundY - this.height, this.y + this.vy * dt));
-    for (const obstacle of obstacles) {
-      if (!overlaps(this, obstacle)) continue;
-      if (this.vy > 0) this.y = obstacle.y - this.height;
-      else if (this.vy < 0) this.y = obstacle.y + obstacle.height;
+    for (const collider of colliders) {
+      if (!overlaps(this, collider)) continue;
+      if (this.vy > 0) this.y = collider.y - this.height;
+      else if (this.vy < 0) this.y = collider.y + collider.height;
       this.vy = 0;
     }
     if (this.y === playTop || this.y === groundY - this.height) this.vy = 0;

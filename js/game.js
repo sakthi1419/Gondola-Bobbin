@@ -1,5 +1,5 @@
 import { circleTouchesBox, Player } from "./entities.js";
-import { LEVELS, THREAD_PER_SECTION, WORLD } from "./levels.js";
+import { getLevelColliders, LEVELS, THREAD_PER_SECTION, WORLD } from "./levels.js";
 
 const COLORS = {
   ink: "#29483b",
@@ -48,6 +48,7 @@ export class Game {
   }
 
   loadLevel() {
+    this.solidColliders = getLevelColliders(this.level);
     this.player = new Player(WORLD.startX, WORLD.groundY);
     this.thread = Math.min(this.level.initialThread, this.level.threadCapacity);
     this.completedSheaves = [];
@@ -212,7 +213,7 @@ export class Game {
           up: this.keys.has("w") || this.keys.has("arrowup"),
           down: this.keys.has("s") || this.keys.has("arrowdown"),
         },
-        this.level.obstacles,
+        this.solidColliders,
         WORLD.groundY,
         WORLD.width,
         WORLD.playTop,

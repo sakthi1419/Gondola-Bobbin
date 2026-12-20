@@ -98,3 +98,54 @@ export const WORLD = {
   startX: 48,
   exitX: 755,
 };
+
+// These bounds match the shared station and pylon structures in the scene.
+const STRUCTURE_COLLIDERS = [
+  { x: 32, y: 293, width: 96, height: 47 },
+  { x: 48, y: 337, width: 7, height: 33 },
+  { x: 105, y: 337, width: 7, height: 33 },
+  { x: 671, y: 205, width: 96, height: 47 },
+  { x: 687, y: 249, width: 7, height: 33 },
+  { x: 744, y: 249, width: 7, height: 33 },
+  { x: 252, y: 247, width: 52, height: 18 },
+  { x: 261, y: 254, width: 34, height: 100 },
+  { x: 497, y: 214, width: 52, height: 18 },
+  { x: 506, y: 221, width: 34, height: 133 },
+];
+
+const cableY = (x) => {
+  const progress = (x - 77) / (728 - 77);
+  return 278 - progress * 88 - Math.sin(progress * Math.PI) * 9;
+};
+const CABLEWAY_COLLIDERS = [];
+const CABLE_SEGMENTS = 32;
+// The upper tram cables are solid; the foreground seam cable at y=385 is passable.
+for (let index = 0; index < CABLE_SEGMENTS; index += 1) {
+  const x1 = 77 + ((728 - 77) * index) / CABLE_SEGMENTS;
+  const x2 = 77 + ((728 - 77) * (index + 1)) / CABLE_SEGMENTS;
+  const y1 = cableY(x1);
+  const y2 = cableY(x2);
+  [0, 10].forEach((offset) => {
+    CABLEWAY_COLLIDERS.push({
+      x: x1,
+      y: Math.min(y1, y2) + offset - 2,
+      width: x2 - x1,
+      height: Math.abs(y2 - y1) + 4,
+    });
+  });
+}
+
+export function getLevelColliders(level) {
+  const bobbinColliders = level.sheaves.map((sheave) => ({
+    x: sheave.x - 21,
+    y: 364,
+    width: 42,
+    height: 44,
+  }));
+  return [
+    ...level.obstacles,
+    ...STRUCTURE_COLLIDERS,
+    ...CABLEWAY_COLLIDERS,
+    ...bobbinColliders,
+  ];
+}
