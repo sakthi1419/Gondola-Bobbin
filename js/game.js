@@ -35,6 +35,10 @@ export class Game {
     this.score = 0;
     this.state = "ready";
     this.keys = new Set();
+    this.audio = null;
+    this.particles = [];
+    this.transitionAlpha = 0;
+    this.overlayAlpha = 1;
     this.message = "";
     this.messageTimer = 0;
     this.errorCount = 0;
@@ -84,6 +88,9 @@ export class Game {
       this.difficultyId = null;
     }
     this.keys.clear();
+    this.particles = [];
+    this.transitionAlpha = 0.72;
+    this.overlayAlpha = 1;
     this.levelStartScore = this.score;
     this.lastLevelBonus = 0;
     this.lastCompletedLevelName = "";
@@ -318,6 +325,7 @@ export class Game {
     if (!this.wind) return;
     const config = this.level.environment.crosswind;
     const profile = this.difficultyProfile;
+    const wasStrong = this.isStrongCrosswind();
     this.wind.time += dt;
     const directionWave = Math.sin(this.wind.time * config.directionRate + 0.5);
     const gustWave = 0.5 + 0.5 * Math.sin(this.wind.time * config.gustRate + 1.1);
@@ -329,6 +337,11 @@ export class Game {
     this.wind.forceX =
       this.wind.direction * this.wind.strength * config.playerForce * playerForceMultiplier;
     this.wind.cableStability = 1 - this.wind.strength * 0.55;
+    const isStrong = this.isStrongCrosswind();
+    if (dt > 0 && !wasStrong && isStrong) {
+      this.playSound("wind");
+      this.emitParticles(400, 250, 12, "#dceef2", 54);
+    }
   }
 
   isStrongCrosswind() {
@@ -346,10 +359,13 @@ export class Game {
   }
 
   getCableSway(x) {
-    if (!this.wind) return 0;
+    const progress = Math.max(0, Math.min(1, (x - 77) / (728 - 77)));
+    if (!this.wind) {
+      const time = performance.now() / 1000;
+      return Math.sin(progress * Math.PI * 3 + time * 0.65) * 2.4 * Math.sin(progress * Math.PI);
+    }
     const config = this.level.environment.crosswind;
     const profile = this.difficultyProfile;
-    const progress = Math.max(0, Math.min(1, (x - 77) / (728 - 77)));
     const stabilityLoss = (1 - this.wind.cableStability) / 0.55;
     const phase = this.wind.time * 1.4 * this.wind.direction;
     const wave = Math.sin(progress * Math.PI * 4 + phase);
@@ -370,6 +386,10 @@ export class Game {
 
   update(dt) {
     if (this.state === "menu") return;
+    this.transitionAlpha = Math.max(0, this.transitionAlpha - dt * 1.8);
+    this.overlayAlpha =
+      this.state === "playing" ? 0 : Math.min(1, this.overlayAlpha + dt * 4.5);
+    this.updateParticles(dt);
     if (this.state === "playing" && this.messageTimer > 0) {
       this.messageTimer = Math.max(0, this.messageTimer - dt);
     }
@@ -442,6 +462,11 @@ export class Game {
     }
     bobbin.windingDirection = direction;
     this.windingInput = { sheaveId, direction, source };
+    this.playSound("bobbin");
+    this.playSound("thread");
+    if (this.level.mechanicalLinks && this.gearMomentum <= 0.05) {
+      this.playSound("gear");
+    }
     this.setMessage(
       `Winding ${sheave.name} ${directionName(direction)}`,
     );
@@ -558,6 +583,8 @@ export class Game {
     bobbin.feedback = 0.65;
     bobbin.isWinding = false;
     this.windingInput = null;
+    this.playSound("seam");
+    this.emitParticles(sheave.x, this.level.sheaveY, 10, "#f5d477", 46);
 
     if (bobbin.completedSections === bobbin.seamPattern.length) {
       this.finishWinding(sheave, bobbin);
@@ -594,8 +621,12 @@ export class Game {
       bobbin.isWinding = false;
     });
     this.state = "outOfThread";
+    this.overlayAlpha = 0;
     this.message = "Thread spool empty";
     this.messageTimer = 0;
+    this.playSound("empty");
+    this.playSound("gameOver");
+    this.emitParticles(this.player.center.x, this.player.center.y, 18, "#dc8977", 55);
   }
 
   failForTime() {
@@ -606,8 +637,11 @@ export class Game {
       bobbin.isWinding = false;
     });
     this.state = "timeExpired";
+    this.overlayAlpha = 0;
     this.message = "Time is up";
     this.messageTimer = 0;
+    this.playSound("gameOver");
+    this.emitParticles(this.player.center.x, this.player.center.y, 18, "#a9c5d2", 55);
   }
 
   updateBobbins(dt) {
@@ -728,6 +762,8 @@ export class Game {
         }
         this.collectedSpools.add(index);
         this.thread += gained;
+        this.playSound("spool");
+        this.emitParticles(spool.x, this.level.spoolY, 12, "#f1d27e", 42);
         const lowWarning = this.thread <= this.activeRules.lowThreadThreshold ? " · LOW THREAD" : "";
         this.setMessage(
           `Spool collected +${gained} · ${this.thread}/${this.activeRules.threadCapacity}${lowWarning}`,
@@ -741,7 +777,48 @@ export class Game {
     this.lastCompletedLevelName = this.level.name;
     this.score += this.lastLevelBonus;
     this.state = this.levelIndex + 1 < LEVELS.length ? "levelComplete" : "gameComplete";
+    this.overlayAlpha = 0;
     this.message = "";
+    this.playSound("victory");
+    const finalSheave = this.level.sheaves.find(
+      (sheave) => sheave.id === this.completedSheaves[this.completedSheaves.length - 1],
+    );
+    if (finalSheave) {
+      this.emitParticles(finalSheave.x, this.level.sheaveY, 32, "#f4d57d", 74);
+    }
+  }
+
+  playSound(name) {
+    if (this.audio) this.audio.playEffect(name);
+  }
+
+  emitParticles(x, y, count, color, speed) {
+    for (let index = 0; index < count; index += 1) {
+      const angle = (Math.PI * 2 * index) / count + (Math.random() - 0.5) * 0.42;
+      const velocity = speed * (0.45 + Math.random() * 0.75);
+      const lifetime = 0.45 + Math.random() * 0.6;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * velocity,
+        vy: Math.sin(angle) * velocity - speed * 0.14,
+        life: lifetime,
+        maxLife: lifetime,
+        radius: 1.5 + Math.random() * 2.4,
+        color,
+      });
+    }
+  }
+
+  updateParticles(dt) {
+    this.particles.forEach((particle) => {
+      particle.x += particle.vx * dt;
+      particle.y += particle.vy * dt;
+      particle.vy += 46 * dt;
+      particle.vx *= Math.exp(-1.35 * dt);
+      particle.life -= dt;
+    });
+    this.particles = this.particles.filter((particle) => particle.life > 0);
   }
 
   setMessage(text) {
@@ -769,10 +846,20 @@ export class Game {
     this.drawSheaves();
     this.drawPlayer();
     this.drawWindParticles();
+    this.drawParticles();
     this.drawHud();
     this.drawObjective();
     this.drawStatus();
-    if (this.state !== "playing") this.drawOverlay();
+    if (this.state !== "playing") {
+      ctx.save();
+      ctx.globalAlpha = this.overlayAlpha;
+      this.drawOverlay();
+      ctx.restore();
+    }
+    if (this.transitionAlpha > 0) {
+      ctx.fillStyle = `rgba(19, 38, 42, ${this.transitionAlpha * 0.62})`;
+      ctx.fillRect(0, 0, WORLD.width, WORLD.height);
+    }
   }
 
   drawLandscape() {
@@ -902,7 +989,23 @@ export class Game {
       ctx.fillRect(x + 13, driftY + 5, 12, 1);
     }
 
+    this.drawAmbientGlints(time);
     this.drawCableway(time);
+  }
+
+  drawAmbientGlints(time) {
+    const ctx = this.ctx;
+    for (let index = 0; index < 18; index += 1) {
+      const x = (index * 71 + 23) % WORLD.width;
+      const y = 392 + ((index * 29) % 98);
+      const shimmer = 0.22 + (0.5 + 0.5 * Math.sin(time * 1.4 + index * 2.1)) * 0.48;
+      ctx.fillStyle = `rgba(255, 255, 239, ${shimmer})`;
+      ctx.fillRect(x, y, index % 4 === 0 ? 2 : 1, index % 4 === 0 ? 2 : 1);
+      if (index % 4 === 0) {
+        ctx.fillStyle = `rgba(255, 255, 248, ${shimmer * 0.48})`;
+        ctx.fillRect(x - 2, y + 1, 6, 1);
+      }
+    }
   }
 
   drawMoonlitAurora(time) {
@@ -1073,7 +1176,13 @@ export class Game {
     cabinPhases.forEach((phase, index) => {
       const progress = progressOnLine(phase);
       const x = startX + 30 + progress * (endX - startX - 60);
-      this.drawGondolaCabin(x, cableY(x) + (index % 2) * 10, index === 0);
+      const cabinSway =
+        Math.sin(time * 1.1 + phase * Math.PI) * (this.wind ? 2.8 : 0.8);
+      this.drawGondolaCabin(
+        x + cabinSway,
+        cableY(x) + (index % 2) * 10,
+        index === 0,
+      );
     });
   }
 
@@ -1251,22 +1360,26 @@ export class Game {
 
       ctx.translate(middleX, middleY);
       ctx.rotate(fromBobbin.rotation * link.direction * link.speedRatio);
-      ctx.fillStyle = transfer > 0.05 ? "#947550" : "#294564";
+      ctx.fillStyle = transfer > 0.05 ? "#b18449" : "#294564";
       ctx.beginPath();
-      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = transfer > 0.05 ? "#fff0a8" : "#c1dfd5";
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
       ctx.stroke();
-      for (let tooth = 0; tooth < 6; tooth += 1) {
-        const angle = (tooth / 6) * Math.PI * 2;
+      for (let tooth = 0; tooth < 8; tooth += 1) {
+        const angle = (tooth / 8) * Math.PI * 2;
         ctx.beginPath();
-        ctx.moveTo(Math.cos(angle) * 3, Math.sin(angle) * 3);
-        ctx.lineTo(Math.cos(angle) * 7, Math.sin(angle) * 7);
+        ctx.moveTo(Math.cos(angle) * 8, Math.sin(angle) * 8);
+        ctx.lineTo(Math.cos(angle) * 12, Math.sin(angle) * 12);
         ctx.stroke();
       }
+      ctx.fillStyle = transfer > 0.05 ? "#fff0a8" : "#d7e6df";
+      ctx.beginPath();
+      ctx.arc(0, 0, 2, 0, Math.PI * 2);
+      ctx.fill();
       ctx.rotate(-fromBobbin.rotation * link.direction * link.speedRatio);
       ctx.fillStyle = transfer > 0.05 ? "#fff0a8" : "#d7e6df";
       ctx.font = "bold 7px Trebuchet MS, sans-serif";
@@ -1306,10 +1419,12 @@ export class Game {
       this.pointerDrag.sheaveId === this.windingInput.sheaveId
         ? this.pointerDrag.position
         : null;
-    const controlX = dragPoint ? dragPoint.x : (from.x + to.x) / 2;
+    const time = performance.now() / 1000;
+    const cableFlutter = this.wind ? this.wind.forceX * 0.12 : 0;
+    const controlX = dragPoint ? dragPoint.x : (from.x + to.x) / 2 + Math.sin(time * 8) * 3 + cableFlutter;
     const controlY = dragPoint
       ? dragPoint.y
-      : (from.y + to.y) / 2 - this.windingInput.direction * 18;
+      : (from.y + to.y) / 2 - this.windingInput.direction * (18 + Math.sin(time * 7) * 3);
     const ctx = this.ctx;
 
     ctx.save();
@@ -1318,18 +1433,42 @@ export class Game {
     ctx.beginPath();
     ctx.moveTo(from.x, from.y);
     ctx.quadraticCurveTo(controlX, controlY, to.x, to.y);
-    ctx.strokeStyle = "rgba(70, 47, 42, 0.42)";
-    ctx.lineWidth = 5;
+    ctx.strokeStyle = "rgba(51, 42, 45, 0.36)";
+    ctx.lineWidth = 6;
+    ctx.shadowColor = "rgba(239, 154, 111, 0.7)";
+    ctx.shadowBlur = 9;
     ctx.setLineDash([]);
     ctx.stroke();
+    ctx.shadowBlur = 0;
     ctx.beginPath();
     ctx.moveTo(from.x, from.y);
     ctx.quadraticCurveTo(controlX, controlY, to.x, to.y);
     ctx.strokeStyle = COLORS.thread;
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash([5, 4]);
-    ctx.lineDashOffset = (-performance.now() / 35) * this.windingInput.direction;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([7, 4]);
+    ctx.lineDashOffset = (-time * 48) * this.windingInput.direction;
     ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y + 2);
+    ctx.quadraticCurveTo(controlX + 1, controlY + 2, to.x, to.y + 2);
+    ctx.strokeStyle = "rgba(255, 220, 166, 0.82)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([]);
+    ctx.stroke();
+    const beadProgress = (time * 0.7) % 1;
+    const inverseProgress = 1 - beadProgress;
+    const beadX =
+      inverseProgress * inverseProgress * from.x +
+      2 * inverseProgress * beadProgress * controlX +
+      beadProgress * beadProgress * to.x;
+    const beadY =
+      inverseProgress * inverseProgress * from.y +
+      2 * inverseProgress * beadProgress * controlY +
+      beadProgress * beadProgress * to.y;
+    ctx.fillStyle = "#fff0c4";
+    ctx.beginPath();
+    ctx.arc(beadX, beadY, 2.1, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -1355,13 +1494,31 @@ export class Game {
     ctx.restore();
   }
 
+  drawParticles() {
+    const ctx = this.ctx;
+    ctx.save();
+    this.particles.forEach((particle) => {
+      const alpha = Math.min(1, particle.life / particle.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = particle.color;
+      ctx.shadowColor = particle.color;
+      ctx.shadowBlur = 7;
+      ctx.beginPath();
+      ctx.arc(particle.x, particle.y, particle.radius * (0.6 + alpha * 0.4), 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
   drawSpools() {
     const ctx = this.ctx;
     this.level.spools.forEach((spool, index) => {
       if (this.collectedSpools.has(index)) return;
-      const y = this.level.spoolY;
+      const time = performance.now() / 1000;
+      const y = this.level.spoolY + Math.sin(time * 2.3 + index) * 1.8;
       ctx.save();
       ctx.translate(spool.x, y);
+      ctx.rotate(Math.sin(time * 1.5 + index) * 0.045);
       ctx.fillStyle = "rgba(37, 61, 43, 0.2)";
       ctx.beginPath();
       ctx.ellipse(0, 17, 17, 5, 0, 0, Math.PI * 2);
@@ -1610,12 +1767,17 @@ export class Game {
           ? "#f4cf77"
           : "rgba(221, 235, 230, 0.72)";
 
+      if (current && !completed) {
+        ctx.shadowColor = "rgba(255, 215, 125, 0.7)";
+        ctx.shadowBlur = 7;
+      }
       ctx.strokeStyle = color;
       ctx.lineWidth = 4;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.arc(0, 0, 29, start, end);
       ctx.stroke();
+      ctx.shadowBlur = 0;
 
       if (current && bobbin.sectionProgress > 0) {
         const progressStart = direction > 0 ? start : end;
@@ -1647,8 +1809,8 @@ export class Game {
     const centerX = player.x + player.width / 2;
     const baseY = player.y;
     const hopHeight = player.hopHeight;
-    const step = player.moving ? Math.floor(player.walkTime * 10) % 2 : 0;
-    const bob = player.moving ? Math.sin(player.walkTime * 20) * 0.45 : 0;
+    const stride = player.moving ? Math.sin(player.walkTime * 10) : 0;
+    const bob = player.moving ? Math.sin(player.walkTime * 20) * 0.65 : Math.sin(performance.now() / 430) * 0.28;
 
     ctx.fillStyle = "rgba(47, 74, 83, 0.2)";
     ctx.beginPath();
@@ -1658,6 +1820,7 @@ export class Game {
     ctx.save();
     ctx.translate(centerX, baseY - hopHeight + bob);
     ctx.scale(1.8, 1.8);
+    ctx.rotate(player.moving ? stride * 0.025 : 0);
     if (player.facing === "left") ctx.scale(-1, 1);
 
     const pixel = (color, x, y, width, height) => {
@@ -1665,11 +1828,12 @@ export class Game {
       ctx.fillRect(x, y, width, height);
     };
 
-    const legOffset = step === 0 ? 0 : 1;
-    pixel("#263f4c", -5, 15 + legOffset, 4, 3);
-    pixel("#263f4c", 1, 15 - legOffset, 4, 3);
-    pixel("#394e57", -5, 13 + legOffset, 4, 4);
-    pixel("#394e57", 1, 13 - legOffset, 4, 4);
+    const leftLeg = Math.round(stride * 1.5);
+    const rightLeg = -leftLeg;
+    pixel("#263f4c", -5 + leftLeg, 15 + Math.abs(leftLeg) * 0.25, 4, 3);
+    pixel("#263f4c", 1 + rightLeg, 15 + Math.abs(rightLeg) * 0.25, 4, 3);
+    pixel("#394e57", -5 + leftLeg, 13 + Math.abs(leftLeg) * 0.25, 4, 4);
+    pixel("#394e57", 1 + rightLeg, 13 + Math.abs(rightLeg) * 0.25, 4, 4);
     pixel("#344b58", -6, 8, 12, 7);
     pixel("#e28c4e", -4, 8, 8, 6);
     pixel("#f2c276", -4, 9, 1, 4);
@@ -1677,7 +1841,7 @@ export class Game {
     pixel("#263f4c", -1, 8, 2, 6);
     pixel("#d8e6d9", -3, 11, 6, 1);
 
-    const armOffset = player.moving ? (step === 0 ? 1 : -1) : 0;
+    const armOffset = Math.round(stride);
     pixel("#344b58", -8, 9 + armOffset, 2, 5);
     pixel("#344b58", 6, 9 - armOffset, 2, 5);
     pixel("#e6b278", -8, 13 + armOffset, 2, 2);
@@ -1703,18 +1867,36 @@ export class Game {
     pixel("#c86c3d", -5, 0, 10, 2);
     pixel("#f2c276", -4, 1, 8, 1);
     pixel("#f7d99a", -1, 0, 2, 1);
+    const windFlutter = this.wind ? this.wind.direction * this.wind.strength * 2 : 0;
+    const scarfFlutter = Math.round(Math.sin(performance.now() / 85) * 1.5 + windFlutter);
+    pixel("#d96949", -9, 10, 4, 2);
+    pixel("#c75840", -12 - Math.max(-1, scarfFlutter), 11 + scarfFlutter, 4, 1);
+    pixel("#f2a35d", -14 - Math.max(0, scarfFlutter), 12 + scarfFlutter, 3, 1);
     ctx.restore();
   }
 
   drawHudPanel(x, y, width, height, fill, stroke) {
     const ctx = this.ctx;
+    ctx.save();
+    ctx.shadowColor = "rgba(25, 48, 42, 0.2)";
+    ctx.shadowBlur = 9;
+    ctx.shadowOffsetY = 3;
     ctx.fillStyle = fill;
     ctx.beginPath();
     ctx.roundRect(x, y, width, height, 13);
     ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 1;
     ctx.stroke();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
+    ctx.beginPath();
+    ctx.moveTo(x + 13, y + 1);
+    ctx.lineTo(x + width - 13, y + 1);
+    ctx.stroke();
+    ctx.restore();
   }
 
   drawHud() {
@@ -1776,10 +1958,23 @@ export class Game {
     ctx.roundRect(meterX, 40, meterWidth, 9, 5);
     ctx.fill();
     if (threadRatio > 0) {
-      ctx.fillStyle = this.thread === 0 ? "#b95845" : lowThread ? "#d28a43" : "#628c69";
+      const threadGradient = ctx.createLinearGradient(meterX, 40, meterX, 49);
+      threadGradient.addColorStop(
+        0,
+        this.thread === 0 ? "#c86b58" : lowThread ? "#e5aa58" : "#83aa75",
+      );
+      threadGradient.addColorStop(
+        1,
+        this.thread === 0 ? "#9e4439" : lowThread ? "#bd793b" : "#4f7659",
+      );
+      ctx.fillStyle = threadGradient;
       ctx.beginPath();
       ctx.roundRect(meterX, 40, meterWidth * threadRatio, 9, 5);
       ctx.fill();
+      if (threadRatio > 0.18) {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+        ctx.fillRect(meterX + 5, 42, Math.max(0, meterWidth * threadRatio - 10), 1);
+      }
     }
 
     ctx.textAlign = "left";

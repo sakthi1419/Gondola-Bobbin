@@ -75,7 +75,15 @@
                 <span>Level 2 default difficulty</span>
                 <select id="level-two-difficulty"></select>
               </label>
-              <p class="setting-note">You can also change the difficulty on the Level 2 intro with keys 1, 2, or 3.</p>
+              <label class="setting-row setting-toggle" for="music-muted">
+                <span>Mountain background music</span>
+                <span class="setting-toggle-control"><input id="music-muted" type="checkbox"> Mute</span>
+              </label>
+              <label class="setting-row setting-toggle" for="effects-muted">
+                <span>Gameplay sound effects</span>
+                <span class="setting-toggle-control"><input id="effects-muted" type="checkbox"> Mute</span>
+              </label>
+              <p class="setting-note">Music and effects are saved separately. You can also change Level 2 difficulty here or on its intro with keys 1, 2, or 3.</p>
             </div>
 
             <p id="menu-status" class="menu-status" role="status" aria-live="polite"></p>

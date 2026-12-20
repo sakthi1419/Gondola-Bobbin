@@ -1,5 +1,6 @@
 import { Game } from "./game.js";
 import { LEVELS } from "./levels.js";
+import { AudioManager } from "./audio.js";
 
 const canvas = document.querySelector("#game");
 if (!canvas) {
@@ -10,23 +11,33 @@ const menu = document.querySelector("#menu");
 const menuStatus = document.querySelector("#menu-status");
 const levelOptions = document.querySelector("#level-options");
 const difficultySelect = document.querySelector("#level-two-difficulty");
+const musicMuteToggle = document.querySelector("#music-muted");
+const effectsMuteToggle = document.querySelector("#effects-muted");
 
 if (!context) {
   throw new Error("Gondola Bobbin needs a browser with HTML5 Canvas support.");
 }
-if (!menu || !menuStatus || !levelOptions || !difficultySelect) {
+if (
+  !menu ||
+  !menuStatus ||
+  !levelOptions ||
+  !difficultySelect ||
+  !musicMuteToggle ||
+  !effectsMuteToggle
+) {
   throw new Error("Gondola Bobbin's main menu is missing required controls.");
 }
 
 const LEVEL_TWO_UNLOCK_KEY = "gondola-bobbin.level-2-unlocked";
 const DIFFICULTY_KEY = "gondola-bobbin.level-2-difficulty";
+const MUSIC_MUTE_KEY = "gondola-bobbin.music-muted";
+const EFFECTS_MUTE_KEY = "gondola-bobbin.effects-muted";
 const levelTwo = LEVELS[1];
 const difficultyPresets = levelTwo.difficultySettings.presets;
-const game = new Game(canvas, context);
 
 let menuOpen = true;
 let activeView = "home";
-let lastObservedState = game.state;
+let lastObservedState;
 let unlockNoticePending = false;
 let levelTwoUnlocked = false;
 let selectedDifficulty = levelTwo.difficultySettings.default;
@@ -34,6 +45,13 @@ let selectedDifficulty = levelTwo.difficultySettings.default;
 function setMenuStatus(message) {
   menuStatus.textContent = message;
 }
+
+const audio = new AudioManager((message) => {
+  setMenuStatus(message);
+});
+const game = new Game(canvas, context);
+game.audio = audio;
+lastObservedState = game.state;
 
 function readStorage(key, label) {
   try {
@@ -61,6 +79,11 @@ const storedDifficulty = readStorage(DIFFICULTY_KEY, "difficulty");
 if (difficultyPresets.some((preset) => preset.id === storedDifficulty)) {
   selectedDifficulty = storedDifficulty;
 }
+musicMuteToggle.checked = readStorage(MUSIC_MUTE_KEY, "music settings") === "true";
+effectsMuteToggle.checked =
+  readStorage(EFFECTS_MUTE_KEY, "sound settings") === "true";
+audio.setMusicMuted(musicMuteToggle.checked);
+audio.setEffectsMuted(effectsMuteToggle.checked);
 
 difficultyPresets.forEach((preset) => {
   const option = document.createElement("option");
@@ -211,6 +234,24 @@ difficultySelect.addEventListener("change", () => {
   const saved = writeStorage(DIFFICULTY_KEY, selectedDifficulty, "difficulty");
   if (saved) setMenuStatus(`${preset.label} is now the default Level 2 difficulty.`);
 });
+musicMuteToggle.addEventListener("change", () => {
+  audio.setMusicMuted(musicMuteToggle.checked);
+  const saved = writeStorage(
+    MUSIC_MUTE_KEY,
+    String(musicMuteToggle.checked),
+    "music settings",
+  );
+  if (saved) setMenuStatus(`Background music ${musicMuteToggle.checked ? "muted" : "restored"}.`);
+});
+effectsMuteToggle.addEventListener("change", () => {
+  audio.setEffectsMuted(effectsMuteToggle.checked);
+  const saved = writeStorage(
+    EFFECTS_MUTE_KEY,
+    String(effectsMuteToggle.checked),
+    "sound settings",
+  );
+  if (saved) setMenuStatus(`Sound effects ${effectsMuteToggle.checked ? "muted" : "restored"}.`);
+});
 
 renderLevelOptions();
 game.state = "menu";
@@ -224,11 +265,34 @@ function frame(timestamp) {
   const elapsed = previousTime === 0 ? 0 : (timestamp - previousTime) / 1000;
   previousTime = timestamp;
   if (!menuOpen) game.update(Math.min(elapsed, 1 / 30));
+  const machineActivity =
+    game.state === "playing"
+      ? Array.from(game.bobbinStates.values()).reduce(
+          (activity, bobbin) =>
+            Math.max(
+              activity,
+              bobbin.isWinding
+                ? 1
+                : bobbin.engaged
+                  ? 0.18
+                  : bobbin.coupledMomentum * 0.75,
+            ),
+          0,
+        )
+      : 0;
+  audio.setWinding(game.state === "playing" && Boolean(game.windingInput));
+  audio.setMechanicalActivity(machineActivity);
   observeProgress();
   game.render();
   requestAnimationFrame(frame);
 }
 
+window.addEventListener("pointerdown", () => {
+  void audio.start();
+}, { once: true });
+window.addEventListener("keydown", () => {
+  void audio.start();
+}, { once: true });
 window.addEventListener("keydown", (event) => {
   if (menuOpen) {
     if (event.key === "Escape" && activeView !== "home") {

@@ -6,7 +6,9 @@ A small, dependency-free 2D alpine puzzle game built with HTML5 Canvas, CSS, and
 
 Fern & Feather is the calm beginner stage: one Fern bobbin, one spool along the route, no snow obstacles, and a guided three-section seam.
 
-The mountain-themed main menu opens on launch. Play Game starts Level 1; Level Selection lets you replay unlocked routes; How to Play explains the controls and puzzle systems; Settings saves the default Level 2 difficulty. Level 2 unlocks after a Level 1 victory and the unlock is saved in browser localStorage. Press M during gameplay to return to the menu.
+The mountain-themed main menu opens on launch. Play Game starts Level 1; Level Selection lets you replay unlocked routes; How to Play explains the controls and puzzle systems; Settings saves the default Level 2 difficulty and independent music/effects mute choices. Level 2 unlocks after a Level 1 victory and the unlock is saved in browser localStorage. Press M during gameplay to return to the menu.
+
+Peaceful, synthesized mountain music and gameplay sound effects use the browser's built-in Web Audio API, so no external audio files or dependencies are needed. Start the game or interact with the menu to enable audio playback; music and sound effects can be muted independently from Settings. Canvas transitions, thread highlights, subtle cable and gondola sway, animated worker movement, snow glints, and gameplay particles provide additional visual feedback.
 
 ## Run
 
@@ -40,6 +42,7 @@ The worker collides with snow obstacles, bobbin wheels, tramway stations, pylon 
 - `index.html` — accessible game shell and canvas
 - `style.css` — responsive layout and visual styling
 - `js/main.js` — menu navigation, saved unlocks/settings, and animation loop
+- `js/audio.js` — synthesized background music and sound effects
 - `js/game.js` — game state, input, scoring, and rendering
 - `js/entities.js` — player movement and collision helpers
 - `js/levels.js` — level and puzzle data
