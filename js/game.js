@@ -45,7 +45,7 @@ export class Game {
 
   handleKeyDown(event) {
     const key = event.key.toLowerCase();
-    if (["arrowleft", "arrowright", "arrowup", " "].includes(key)) {
+    if (["arrowleft", "arrowright", "arrowup", "arrowdown", " "].includes(key)) {
       event.preventDefault();
     }
     this.keys.add(key);
@@ -75,12 +75,8 @@ export class Game {
     if (key === "e" && !event.repeat && this.state === "playing") {
       this.windSheave();
     }
-    if (
-      ["w", "arrowup", " "].includes(key) &&
-      !event.repeat &&
-      this.state === "playing"
-    ) {
-      this.player.jump();
+    if (key === " " && !event.repeat && this.state === "playing") {
+      this.player.hop();
     }
   }
 
@@ -101,10 +97,13 @@ export class Game {
       {
         left: this.keys.has("a") || this.keys.has("arrowleft"),
         right: this.keys.has("d") || this.keys.has("arrowright"),
+        up: this.keys.has("w") || this.keys.has("arrowup"),
+        down: this.keys.has("s") || this.keys.has("arrowdown"),
       },
       this.level.obstacles,
       WORLD.groundY,
       WORLD.width,
+      WORLD.playTop,
     );
     this.collectSpools();
   }
@@ -597,33 +596,63 @@ export class Game {
   drawPlayer() {
     const ctx = this.ctx;
     const player = this.player;
-    const x = player.x;
-    const y = player.y;
+    const centerX = player.x + player.width / 2;
+    const baseY = player.y;
+    const hopHeight = player.hopHeight;
+    const step = player.moving ? Math.floor(player.walkTime * 10) % 2 : 0;
+    const bob = player.moving ? Math.sin(player.walkTime * 20) * 0.45 : 0;
+
+    ctx.fillStyle = "rgba(47, 74, 83, 0.2)";
+    ctx.beginPath();
+    ctx.ellipse(centerX, baseY + player.height + 2, 15 - hopHeight * 0.25, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.save();
-    ctx.translate(x + player.width / 2, y);
-    ctx.scale(player.facing, 1);
-    ctx.fillStyle = "rgba(39, 62, 45, 0.18)";
-    ctx.beginPath();
-    ctx.ellipse(0, player.height + 2, 15, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#385d4c";
-    ctx.beginPath();
-    ctx.roundRect(-9, 13, 18, 21, 7);
-    ctx.fill();
-    ctx.fillStyle = "#d5a77c";
-    ctx.beginPath();
-    ctx.arc(0, 9, 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#b58b51";
-    ctx.beginPath();
-    ctx.ellipse(0, 3, 12, 5, 0, Math.PI, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(-12, 2, 24, 3);
-    ctx.fillStyle = "#f4edcf";
-    ctx.fillRect(3, 8, 2, 2);
-    ctx.fillStyle = "#805940";
-    ctx.fillRect(-7, 32, 6, 4);
-    ctx.fillRect(2, 32, 6, 4);
+    ctx.translate(centerX, baseY - hopHeight + bob);
+    ctx.scale(1.8, 1.8);
+    if (player.facing === "left") ctx.scale(-1, 1);
+
+    const pixel = (color, x, y, width, height) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, width, height);
+    };
+
+    const legOffset = step === 0 ? 0 : 1;
+    pixel("#263f4c", -5, 15 + legOffset, 4, 3);
+    pixel("#263f4c", 1, 15 - legOffset, 4, 3);
+    pixel("#394e57", -5, 13 + legOffset, 4, 4);
+    pixel("#394e57", 1, 13 - legOffset, 4, 4);
+    pixel("#344b58", -6, 8, 12, 7);
+    pixel("#e28c4e", -4, 8, 8, 6);
+    pixel("#f2c276", -4, 9, 1, 4);
+    pixel("#f2c276", 3, 9, 1, 4);
+    pixel("#263f4c", -1, 8, 2, 6);
+    pixel("#d8e6d9", -3, 11, 6, 1);
+
+    const armOffset = player.moving ? (step === 0 ? 1 : -1) : 0;
+    pixel("#344b58", -8, 9 + armOffset, 2, 5);
+    pixel("#344b58", 6, 9 - armOffset, 2, 5);
+    pixel("#e6b278", -8, 13 + armOffset, 2, 2);
+    pixel("#e6b278", 6, 13 - armOffset, 2, 2);
+    pixel("#bf713d", -7, 11, 2, 3);
+    pixel("#eef1e6", -6, 14, 2, 1);
+
+    pixel("#d79b6a", -4, 3, 8, 5);
+    pixel("#c78058", -5, 5, 1, 2);
+    pixel("#c78058", 4, 5, 1, 2);
+    pixel("#f0c58c", -3, 4, 6, 3);
+    if (player.facing !== "up") {
+      pixel("#33434a", player.facing === "down" ? -2 : 1, 5, 1, 1);
+      pixel("#33434a", player.facing === "down" ? 1 : 3, 5, 1, 1);
+    } else {
+      pixel("#bd7546", -4, 3, 8, 2);
+    }
+    pixel("#9b583d", -2, 7, 4, 1);
+
+    pixel("#e28c4e", -6, 1, 12, 3);
+    pixel("#c86c3d", -5, 0, 10, 2);
+    pixel("#f2c276", -4, 1, 8, 1);
+    pixel("#f7d99a", -1, 0, 2, 1);
     ctx.restore();
   }
 

@@ -48,6 +48,7 @@ export const WORLD = {
   width: 800,
   height: 500,
   groundY: 420,
+  playTop: 124,
   startX: 48,
   exitX: 755,
 };

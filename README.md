@@ -10,8 +10,8 @@ Serve the project directory with any static web server (ES modules are not relia
 
 ## Controls
 
-- **A / D** or **Left / Right**: move
-- **W / Up / Space**: jump
+- **W / A / S / D** or **Arrow keys**: move
+- **Space**: hop
 - **E**: wind the next sheave in the seam pattern
 - **Enter**: start or continue
 - **R**: restart the current level
