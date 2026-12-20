@@ -2,7 +2,7 @@
 
 **Game ID:** G0974
 
-A small, dependency-free 2D nature puzzle game built with HTML5 Canvas, CSS, and vanilla JavaScript modules.
+A small, dependency-free 2D alpine puzzle game built with HTML5 Canvas, CSS, and vanilla JavaScript modules.
 
 ## Run
 
@@ -16,7 +16,7 @@ Serve the project directory with any static web server (ES modules are not relia
 - **Enter**: start or continue
 - **R**: restart the current level
 
-Collect thread spools, follow the seam pattern shown at the top, and wind each cable sheave in order. Complete both levels to finish the game.
+Collect thread spools, follow the seam pattern shown at the top, and wind each cable sheave in order. Ride through both snowy mountain levels to finish the game.
 
 ## Project structure
 

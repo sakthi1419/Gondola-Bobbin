@@ -1,7 +1,7 @@
 export const LEVELS = [
   {
     name: "Fern & Feather",
-    subtitle: "Thread the old woodland gondola",
+    subtitle: "Thread the old mountain tramway",
     initialThread: 7,
     sheaves: [
       { id: "brook", x: 190, glyph: "O", name: "Brook" },
