@@ -1,0 +1,53 @@
+export const LEVELS = [
+  {
+    name: "Fern & Feather",
+    subtitle: "Thread the old woodland gondola",
+    initialThread: 7,
+    sheaves: [
+      { id: "brook", x: 190, glyph: "O", name: "Brook" },
+      { id: "fern", x: 390, glyph: "V", name: "Fern" },
+      { id: "pine", x: 595, glyph: "X", name: "Pine" },
+    ],
+    pattern: ["fern", "brook", "pine"],
+    spools: [
+      { x: 300, amount: 2 },
+      { x: 515, amount: 2 },
+    ],
+    obstacles: [
+      { x: 278, y: 391, width: 42, height: 29 },
+      { x: 478, y: 399, width: 35, height: 21 },
+      { x: 675, y: 390, width: 48, height: 30 },
+    ],
+  },
+  {
+    name: "Moss & Moonflower",
+    subtitle: "Keep the valley's night-blooming line aloft",
+    initialThread: 5,
+    sheaves: [
+      { id: "willow", x: 160, glyph: "V", name: "Willow" },
+      { id: "clover", x: 345, glyph: "O", name: "Clover" },
+      { id: "moss", x: 530, glyph: "X", name: "Moss" },
+      { id: "moonflower", x: 690, glyph: "+", name: "Moonflower" },
+    ],
+    pattern: ["willow", "moss", "clover", "moonflower"],
+    spools: [
+      { x: 250, amount: 2 },
+      { x: 455, amount: 2 },
+      { x: 610, amount: 2 },
+    ],
+    obstacles: [
+      { x: 235, y: 392, width: 38, height: 28 },
+      { x: 418, y: 398, width: 43, height: 22 },
+      { x: 600, y: 390, width: 38, height: 30 },
+    ],
+  },
+];
+
+export const SHEAVE_COST = 2;
+export const WORLD = {
+  width: 800,
+  height: 500,
+  groundY: 420,
+  startX: 48,
+  exitX: 755,
+};
