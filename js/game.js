@@ -56,6 +56,7 @@ export class Game {
 
   loadLevel() {
     this.keys.clear();
+    this.levelStartScore = this.score;
     this.solidColliders = getLevelColliders(this.level);
     this.player = new Player(this.level.playerStart.x, this.level.playerStart.groundY);
     this.thread = Math.min(this.level.initialThread, this.level.threadCapacity);
@@ -107,7 +108,10 @@ export class Game {
       return;
     }
     if (key === "r") {
+      this.score = this.levelStartScore;
       this.loadLevel();
+      this.state = "playing";
+      this.setMessage("Level restarted");
       return;
     }
     if (key === "enter") {
@@ -286,6 +290,10 @@ export class Game {
 
     const sheave = this.level.sheaves.find((item) => item.id === sheaveId);
     this.selectedSheaveId = sheaveId;
+    if (this.level.requiresSpoolBeforeWinding && this.collectedSpools.size === 0) {
+      this.setMessage("Tutorial: collect the +2 spool before winding Fern");
+      return;
+    }
     const center = this.player.center;
     if (Math.hypot(center.x - sheave.x, center.y - this.level.sheaveY) > INTERACTION_RADIUS) {
       this.setMessage(`Move closer to the ${sheave.name} bobbin`);
@@ -1401,6 +1409,8 @@ export class Game {
       objective = "Thread depleted · Retry and collect the spools along the route";
     } else if (this.state === "levelComplete" || this.state === "gameComplete") {
       objective = "Seam route complete · Every bobbin is safely stitched";
+    } else if (this.level.requiresSpoolBeforeWinding && this.collectedSpools.size === 0) {
+      objective = `STEP 1 · Collect the +2 spool before winding Fern · ${this.thread}/${this.level.threadCapacity} thread`;
     } else {
       const nextId = this.level.pattern[this.completedSheaves.length];
       const sheave = this.level.sheaves.find((item) => item.id === nextId);
@@ -1410,10 +1420,12 @@ export class Game {
       } else {
         const direction = requiredDirection(bobbin) > 0 ? "CW" : "CCW";
         const lowThread = this.thread <= this.level.lowThreadThreshold;
-        objective =
-          `${this.completedSheaves.length}/${this.level.pattern.length} bobbins · ` +
-          `Next ${sheave.name}: ${direction} section ${bobbin.completedSections + 1}/` +
-          `${bobbin.seamPattern.length} · ${lowThread ? "LOW THREAD — " : ""}collect spools`;
+        objective = this.level.requiresSpoolBeforeWinding
+          ? `STEP 2 · Approach & select ${sheave.name} · Wind ${direction} ` +
+            `${bobbin.completedSections + 1}/${bobbin.seamPattern.length} · Hold E/click; release between sections`
+          : `${this.completedSheaves.length}/${this.level.pattern.length} bobbins · ` +
+            `Next ${sheave.name}: ${direction} section ${bobbin.completedSections + 1}/` +
+            `${bobbin.seamPattern.length} · ${lowThread ? "LOW THREAD — " : ""}collect spools`;
       }
     }
     ctx.fillStyle = COLORS.ink;
@@ -1446,6 +1458,9 @@ export class Game {
       status = this.message;
       if (/wrong|low thread|empty|time is up/i.test(status)) color = "#ffc2a9";
       else if (/spool collected|activated|section set/i.test(status)) color = "#d6e8ba";
+    } else if (this.level.requiresSpoolBeforeWinding && this.collectedSpools.size === 0) {
+      status = "TUTORIAL  ·  Collect the +2 thread spool before winding Fern";
+      color = "#f3d888";
     } else if (activeBobbin) {
       const direction = directionName(activeBobbin.windingDirection).toUpperCase();
       const sheave = this.level.sheaves.find((item) => item.id === this.windingInput.sheaveId);
@@ -1499,8 +1514,11 @@ export class Game {
       title = "Thread spool empty";
       subtitle = "The seam is incomplete. Restart the level and collect every thread spool.";
     } else if (this.state === "levelComplete") {
-      title = "A lovely line!";
-      subtitle = `Level score added. Total score: ${this.score}`;
+      title = this.levelIndex === 0 ? "Fern's line is stitched!" : "A lovely line!";
+      subtitle =
+        this.levelIndex === 0
+          ? `Level 1 victory · Fern's seam is secure · Score: ${this.score}`
+          : `Level score added. Total score: ${this.score}`;
     } else {
       title = "The valley is stitched!";
       subtitle = `Both gondola lines are safe. Final score: ${this.score}`;
@@ -1515,7 +1533,13 @@ export class Game {
     if (this.state === "paused") action = "PRESS P OR ESC TO RESUME";
     else if (this.state === "outOfThread" || this.state === "timeExpired") {
       action = "PRESS ENTER TO RETRY LEVEL";
-    } else if (this.state === "gameComplete") action = "ENTER TO PLAY AGAIN";
+    } else if (this.state === "levelComplete") {
+      action =
+        this.levelIndex === 0
+          ? "ENTER FOR NEXT LEVEL  ·  R TO REPLAY"
+          : "PRESS ENTER FOR THE NEXT LEVEL";
+    }
+    else if (this.state === "gameComplete") action = "ENTER TO PLAY AGAIN";
     else if (this.state === "ready") action = "PRESS ENTER TO BEGIN";
     else action = "PRESS ENTER TO CONTINUE";
     ctx.fillText(action, 400, 315);

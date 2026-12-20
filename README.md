@@ -19,9 +19,9 @@ Serve the project directory with any static web server (ES modules are not relia
 - **Shift + E** or **right-click and hold a bobbin**: reverse winding direction
 - **Enter**: start or continue
 - **P** or **Escape**: pause or resume (the countdown stops while paused)
-- **R**: restart the current level
+- **R**: immediately restart the current level
 
-Each level has a limited thread capacity (4 units in Fern & Feather, 12 in Moss & Moonflower). Fern & Feather begins with 2 thread and has one +2 spool along the route, so collect it before the bobbin runs dry. Collect spools to refill the meter. Follow the seam order and clockwise/counter-clockwise markers around each bobbin, releasing and starting a new hold for each section. Every correctly wound section consumes one thread unit; a wrong direction resets only the current section. If the thread runs out before the seam is complete, the level fails and can be retried with Enter or R.
+Each level has a limited thread capacity (4 units in Fern & Feather, 12 in Moss & Moonflower). Fern & Feather begins with 2 thread and has one +2 spool along the route; collect it before selecting Fern, then follow the visible clockwise/counter-clockwise targets. Every correctly wound section consumes one thread unit; release and wind again for each section. If the thread runs out before the seam is complete, the level fails and can be retried with Enter or R. Completing Fern's three sections displays a victory screen.
 
 The HUD shows a 5-minute timer for Fern & Feather and a 4-minute timer for Moss & Moonflower. Time pauses with the game; if it reaches zero, retry the level with Enter or R.
 

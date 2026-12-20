@@ -2,8 +2,9 @@ export const LEVELS = [
   {
     name: "Fern & Feather",
     subtitle: "A gentle first stitch along the mountain tramway",
-    instruction: "Collect the spool, then follow Fern's three seam arrows",
+    instruction: "Collect the +2 spool, select Fern, then wind CW / CCW / CW",
     cloudDrift: 0.55,
+    requiresSpoolBeforeWinding: true,
     playerStart: { x: 48, groundY: 420 },
     boundaries: { left: 8, right: 792, top: 124, bottom: 420 },
     sheaveY: 385,
