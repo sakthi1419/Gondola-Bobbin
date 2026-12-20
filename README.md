@@ -4,6 +4,8 @@
 
 A small, dependency-free 2D alpine puzzle game built with HTML5 Canvas, CSS, and vanilla JavaScript modules.
 
+Fern & Feather is the calm beginner stage: one Fern bobbin, one spool along the route, no snow obstacles, and a guided three-section seam.
+
 ## Run
 
 Serve the project directory with any static web server (ES modules are not reliably loaded from `file://`). For example, run `python -m http.server` in the project directory, then open `http://localhost:8000`. No build step or external assets are required.
@@ -19,9 +21,9 @@ Serve the project directory with any static web server (ES modules are not relia
 - **P** or **Escape**: pause or resume (the countdown stops while paused)
 - **R**: restart the current level
 
-Each level has a limited thread capacity (9 units in Fern & Feather, 12 in Moss & Moonflower). Collect spools to refill the meter. Follow the seam order and clockwise/counter-clockwise markers around each bobbin, releasing and starting a new hold for each section. Every correctly wound section consumes one thread unit; a wrong direction resets only the current section. If the thread runs out before the seam is complete, the level fails and can be retried with Enter or R.
+Each level has a limited thread capacity (4 units in Fern & Feather, 12 in Moss & Moonflower). Fern & Feather begins with 2 thread and has one +2 spool along the route, so collect it before the bobbin runs dry. Collect spools to refill the meter. Follow the seam order and clockwise/counter-clockwise markers around each bobbin, releasing and starting a new hold for each section. Every correctly wound section consumes one thread unit; a wrong direction resets only the current section. If the thread runs out before the seam is complete, the level fails and can be retried with Enter or R.
 
-The HUD shows a 3-minute timer for Fern & Feather and a 4-minute timer for Moss & Moonflower. Time pauses with the game; if it reaches zero, retry the level with Enter or R.
+The HUD shows a 5-minute timer for Fern & Feather and a 4-minute timer for Moss & Moonflower. Time pauses with the game; if it reaches zero, retry the level with Enter or R.
 
 The worker collides with snow obstacles, bobbin wheels, tramway stations, pylon supports, and the overhead tram cables. Move within range to wind a bobbin; spools are collected by touching them.
 

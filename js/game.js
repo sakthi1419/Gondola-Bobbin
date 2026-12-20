@@ -57,7 +57,7 @@ export class Game {
   loadLevel() {
     this.keys.clear();
     this.solidColliders = getLevelColliders(this.level);
-    this.player = new Player(WORLD.startX, WORLD.groundY);
+    this.player = new Player(this.level.playerStart.x, this.level.playerStart.groundY);
     this.thread = Math.min(this.level.initialThread, this.level.threadCapacity);
     this.timeRemaining = this.level.timeLimit;
     this.completedSheaves = [];
@@ -186,7 +186,7 @@ export class Game {
     this.pointerPosition = point;
     if (this.state !== "playing") return;
     const clickedSheave = this.level.sheaves.find(
-      (sheave) => Math.hypot(point.x - sheave.x, point.y - 385) <= 28,
+      (sheave) => Math.hypot(point.x - sheave.x, point.y - this.level.sheaveY) <= 28,
     );
     this.selectedSheaveId = clickedSheave ? clickedSheave.id : null;
     if (!clickedSheave) return;
@@ -259,9 +259,7 @@ export class Game {
           down: this.keys.has("s") || this.keys.has("arrowdown"),
         },
         this.solidColliders,
-        WORLD.groundY,
-        WORLD.width,
-        WORLD.playTop,
+        this.level.boundaries,
       );
       this.collectSpools();
       this.updateWinding(dt);
@@ -289,7 +287,7 @@ export class Game {
     const sheave = this.level.sheaves.find((item) => item.id === sheaveId);
     this.selectedSheaveId = sheaveId;
     const center = this.player.center;
-    if (Math.hypot(center.x - sheave.x, center.y - 385) > INTERACTION_RADIUS) {
+    if (Math.hypot(center.x - sheave.x, center.y - this.level.sheaveY) > INTERACTION_RADIUS) {
       this.setMessage(`Move closer to the ${sheave.name} bobbin`);
       return;
     }
@@ -331,7 +329,7 @@ export class Game {
     const sheave = this.level.sheaves.find((item) => item.id === nextId);
     const bobbin = this.bobbinStates.get(nextId);
     const center = this.player.center;
-    if (Math.hypot(center.x - sheave.x, center.y - 385) > INTERACTION_RADIUS) {
+    if (Math.hypot(center.x - sheave.x, center.y - this.level.sheaveY) > INTERACTION_RADIUS) {
       this.stopWinding();
       this.setMessage("Stay close to the bobbin while winding");
       return;
@@ -454,7 +452,7 @@ export class Game {
     };
     this.level.spools.forEach((spool, index) => {
       if (this.collectedSpools.has(index)) return;
-      if (circleTouchesBox({ x: spool.x, y: 398, radius: 20 }, playerBox)) {
+      if (circleTouchesBox({ x: spool.x, y: this.level.spoolY, radius: 20 }, playerBox)) {
         const remainingCapacity = this.level.threadCapacity - this.thread;
         const gained = Math.min(spool.amount, remainingCapacity);
         if (gained <= 0) {
@@ -522,9 +520,10 @@ export class Game {
     ctx.fill();
 
     const time = performance.now() / 1000;
-    this.drawCloud(((time * 7 + 34) % 970) - 85, 151, 1);
-    this.drawCloud(((time * 4.5 + 405) % 1040) - 100, 206, 0.68);
-    this.drawCloud(((time * 5.5 + 720) % 1100) - 100, 126, 0.5);
+    const cloudTime = time * this.level.cloudDrift;
+    this.drawCloud(((cloudTime * 7 + 34) % 970) - 85, 151, 1);
+    this.drawCloud(((cloudTime * 4.5 + 405) % 1040) - 100, 206, 0.68);
+    this.drawCloud(((cloudTime * 5.5 + 720) % 1100) - 100, 126, 0.5);
 
     this.drawMountainRange(
       [
@@ -783,33 +782,34 @@ export class Game {
 
   drawCable() {
     const ctx = this.ctx;
+    const cableY = this.level.sheaveY;
     ctx.save();
     ctx.lineCap = "round";
     ctx.strokeStyle = "rgba(45, 70, 83, 0.92)";
     ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.moveTo(27, 385);
-    ctx.lineTo(773, 385);
+    ctx.moveTo(27, cableY);
+    ctx.lineTo(773, cableY);
     ctx.stroke();
     ctx.strokeStyle = "rgba(202, 221, 218, 0.92)";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(27, 383);
-    ctx.lineTo(773, 383);
+    ctx.moveTo(27, cableY - 2);
+    ctx.lineTo(773, cableY - 2);
     ctx.stroke();
     ctx.restore();
 
-    const points = [{ x: WORLD.startX + 10, y: 385 }];
+    const points = [{ x: this.level.playerStart.x + 10, y: cableY }];
     this.completedSheaves.forEach((id) => {
       const sheave = this.level.sheaves.find((item) => item.id === id);
-      points.push({ x: sheave.x, y: 385 });
+      points.push({ x: sheave.x, y: cableY });
     });
     const partialSheaveId = this.level.sheaves.find((sheave) => {
       const bobbin = this.bobbinStates.get(sheave.id);
       return bobbin.windingProgress > 0 && !bobbin.engaged;
     });
     if (partialSheaveId) {
-      points.push({ x: partialSheaveId.x, y: 385 });
+      points.push({ x: partialSheaveId.x, y: cableY });
     }
     if (points.length < 2) return;
 
@@ -822,7 +822,12 @@ export class Game {
     ctx.moveTo(points[0].x, points[0].y);
     points.slice(1).forEach((point, index) => {
       const previous = points[index];
-      ctx.quadraticCurveTo((previous.x + point.x) / 2, 356, point.x, point.y);
+      ctx.quadraticCurveTo(
+        (previous.x + point.x) / 2,
+        cableY - 29,
+        point.x,
+        point.y,
+      );
     });
     ctx.stroke();
     ctx.strokeStyle = COLORS.thread;
@@ -848,7 +853,7 @@ export class Game {
       x: this.player.x + this.player.width / 2 + (this.player.facing === "left" ? 9 : -9),
       y: this.player.y + 22,
     };
-    const to = { x: sheave.x, y: 385 };
+    const to = { x: sheave.x, y: this.level.sheaveY };
     const dragPoint =
       this.windingInput.source === "mouse" &&
       this.pointerDrag &&
@@ -886,7 +891,7 @@ export class Game {
     const ctx = this.ctx;
     this.level.spools.forEach((spool, index) => {
       if (this.collectedSpools.has(index)) return;
-      const y = 398;
+      const y = this.level.spoolY;
       ctx.save();
       ctx.translate(spool.x, y);
       ctx.fillStyle = "rgba(37, 61, 43, 0.2)";
@@ -942,9 +947,12 @@ export class Game {
       const bobbin = this.bobbinStates.get(sheave.id);
       const hovered =
         this.pointerPosition &&
-        Math.hypot(this.pointerPosition.x - sheave.x, this.pointerPosition.y - 385) <= 28;
+        Math.hypot(
+          this.pointerPosition.x - sheave.x,
+          this.pointerPosition.y - this.level.sheaveY,
+        ) <= 28;
       const selected = this.selectedSheaveId === sheave.id;
-      const y = 385;
+      const y = this.level.sheaveY;
       ctx.save();
       ctx.translate(sheave.x, y);
       if (bobbin.feedback > 0) {
@@ -1273,7 +1281,9 @@ export class Game {
     const meterX = 350;
     const meterWidth = 162;
     const threadRatio = Math.max(0, Math.min(1, this.thread / this.level.threadCapacity));
-    const lowThread = this.thread <= this.level.lowThreadThreshold;
+    const lowThread =
+      (this.state === "playing" || this.state === "paused") &&
+      this.thread <= this.level.lowThreadThreshold;
     ctx.fillStyle = COLORS.muted;
     ctx.font = "bold 10px Trebuchet MS, sans-serif";
     ctx.fillText("THREAD", meterX, 32);
@@ -1382,7 +1392,7 @@ export class Game {
 
     let objective;
     if (this.state === "ready") {
-      objective = "Follow the stitch order, match each arrow, and collect spools · ENTER to begin";
+      objective = `${this.level.instruction} · ENTER to begin`;
     } else if (this.state === "paused") {
       objective = "Paused · Countdown and worker are on hold";
     } else if (this.state === "timeExpired") {
@@ -1478,7 +1488,7 @@ export class Game {
     let subtitle;
     if (this.state === "ready") {
       title = this.level.name;
-      subtitle = "Match each seam arrow, collect spools, and finish before the timer expires.";
+      subtitle = this.level.instruction;
     } else if (this.state === "paused") {
       title = "Trail paused";
       subtitle = "Your worker, winding progress, and countdown are safely on hold.";

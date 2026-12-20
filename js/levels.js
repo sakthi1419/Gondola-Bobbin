@@ -1,48 +1,39 @@
 export const LEVELS = [
   {
     name: "Fern & Feather",
-    subtitle: "Thread the old mountain tramway",
-    initialThread: 6,
-    threadCapacity: 9,
-    lowThreadThreshold: 3,
-    timeLimit: 180,
+    subtitle: "A gentle first stitch along the mountain tramway",
+    instruction: "Collect the spool, then follow Fern's three seam arrows",
+    cloudDrift: 0.55,
+    playerStart: { x: 48, groundY: 420 },
+    boundaries: { left: 8, right: 792, top: 124, bottom: 420 },
+    sheaveY: 385,
+    spoolY: 398,
+    initialThread: 2,
+    threadCapacity: 4,
+    lowThreadThreshold: 1,
+    timeLimit: 300,
     sheaves: [
       {
-        id: "brook",
-        x: 190,
-        glyph: "O",
-        name: "Brook",
-        seamPattern: ["cw", "ccw", "cw"],
-      },
-      {
         id: "fern",
-        x: 390,
+        x: 470,
         glyph: "V",
         name: "Fern",
-        seamPattern: ["ccw", "cw", "ccw"],
-      },
-      {
-        id: "pine",
-        x: 595,
-        glyph: "X",
-        name: "Pine",
-        seamPattern: ["cw", "cw", "ccw"],
+        seamPattern: ["cw", "ccw", "cw"],
       },
     ],
-    pattern: ["fern", "brook", "pine"],
-    spools: [
-      { x: 300, amount: 2 },
-      { x: 515, amount: 2 },
-    ],
-    obstacles: [
-      { x: 278, y: 391, width: 42, height: 29 },
-      { x: 478, y: 399, width: 35, height: 21 },
-      { x: 675, y: 390, width: 48, height: 30 },
-    ],
+    pattern: ["fern"],
+    spools: [{ x: 270, amount: 2 }],
+    obstacles: [],
   },
   {
     name: "Moss & Moonflower",
     subtitle: "Keep the valley's night-blooming line aloft",
+    instruction: "Follow the stitch order and match each bobbin's seam arrows.",
+    cloudDrift: 1,
+    playerStart: { x: 48, groundY: 420 },
+    boundaries: { left: 8, right: 792, top: 124, bottom: 420 },
+    sheaveY: 385,
+    spoolY: 398,
     initialThread: 6,
     threadCapacity: 12,
     lowThreadThreshold: 3,
@@ -121,7 +112,7 @@ const cableY = (x) => {
 };
 const CABLEWAY_COLLIDERS = [];
 const CABLE_SEGMENTS = 32;
-// The upper tram cables are solid; the foreground seam cable at y=385 is passable.
+// The upper tram cables are solid; the foreground seam cable remains passable.
 for (let index = 0; index < CABLE_SEGMENTS; index += 1) {
   const x1 = 77 + ((728 - 77) * index) / CABLE_SEGMENTS;
   const x2 = 77 + ((728 - 77) * (index + 1)) / CABLE_SEGMENTS;
@@ -140,7 +131,7 @@ for (let index = 0; index < CABLE_SEGMENTS; index += 1) {
 export function getLevelColliders(level) {
   const bobbinColliders = level.sheaves.map((sheave) => ({
     x: sheave.x - 21,
-    y: 364,
+    y: level.sheaveY - 21,
     width: 42,
     height: 44,
   }));
