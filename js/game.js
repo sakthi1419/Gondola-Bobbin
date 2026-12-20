@@ -9,8 +9,16 @@ const COLORS = {
   thread: "#b95845",
   gold: "#d69d42",
 };
-const WINDING_SECONDS = 1.5;
+const SECTION_WINDING_SECONDS = 0.5;
 const INTERACTION_RADIUS = 62;
+
+function directionName(direction) {
+  return direction > 0 ? "clockwise" : "counter-clockwise";
+}
+
+function requiredDirection(bobbin) {
+  return bobbin.seamPattern[bobbin.completedSections] === "cw" ? 1 : -1;
+}
 
 export class Game {
   constructor(canvas, context) {
@@ -49,11 +57,15 @@ export class Game {
           angularVelocity: 0.42 + index * 0.04,
           rotationDirection: 1,
           windingDirection: 1,
+          seamPattern: [...sheave.seamPattern],
+          completedSections: 0,
+          sectionProgress: 0,
           engaged: false,
           isWinding: false,
           windingProgress: 0,
           windingPoints: 0,
           feedback: 0,
+          errorFeedback: 0,
         },
       ]),
     );
@@ -182,6 +194,8 @@ export class Game {
     if (!nextId || this.state !== "playing") return;
     if (sheaveId !== nextId) {
       this.errorCount += 1;
+      const wrongBobbin = this.bobbinStates.get(sheaveId);
+      if (wrongBobbin) wrongBobbin.errorFeedback = 1;
       this.setMessage("Follow the stitch order to wind this bobbin");
       return;
     }
@@ -198,10 +212,14 @@ export class Game {
     }
 
     const bobbin = this.bobbinStates.get(sheaveId);
+    if (direction !== requiredDirection(bobbin)) {
+      this.rejectWinding(sheave, bobbin);
+      return;
+    }
     bobbin.windingDirection = direction;
     this.windingInput = { sheaveId, direction, source };
     this.setMessage(
-      `Winding ${sheave.name} ${direction > 0 ? "clockwise" : "counter-clockwise"}`,
+      `Winding ${sheave.name} ${directionName(direction)}`,
     );
   }
 
@@ -237,21 +255,62 @@ export class Game {
       return;
     }
 
+    if (this.windingInput.direction !== requiredDirection(bobbin)) {
+      this.rejectWinding(sheave, bobbin);
+      return;
+    }
+
     bobbin.isWinding = true;
     bobbin.windingDirection = this.windingInput.direction;
     bobbin.rotationDirection = this.windingInput.direction;
-    bobbin.windingProgress = Math.min(1, bobbin.windingProgress + dt / WINDING_SECONDS);
-    if (bobbin.windingProgress >= 1) this.finishWinding(sheave, bobbin);
+    bobbin.sectionProgress = Math.min(
+      1,
+      bobbin.sectionProgress + dt / SECTION_WINDING_SECONDS,
+    );
+    bobbin.windingProgress =
+      (bobbin.completedSections + bobbin.sectionProgress) / bobbin.seamPattern.length;
+    if (bobbin.sectionProgress >= 1) this.finishWindingSection(sheave, bobbin);
+  }
+
+  rejectWinding(sheave, bobbin) {
+    bobbin.sectionProgress = 0;
+    bobbin.windingProgress = bobbin.completedSections / bobbin.seamPattern.length;
+    bobbin.isWinding = false;
+    bobbin.errorFeedback = 1;
+    this.errorCount += 1;
+    this.windingInput = null;
+    const expected = directionName(requiredDirection(bobbin));
+    this.setMessage(
+      `Wrong direction at ${sheave.name} — section ${bobbin.completedSections + 1} needs ${expected}`,
+    );
+  }
+
+  finishWindingSection(sheave, bobbin) {
+    bobbin.completedSections += 1;
+    bobbin.windingPoints += 1;
+    bobbin.sectionProgress = 0;
+    bobbin.windingProgress = bobbin.completedSections / bobbin.seamPattern.length;
+    bobbin.feedback = 0.65;
+    bobbin.isWinding = false;
+    this.windingInput = null;
+
+    if (bobbin.completedSections === bobbin.seamPattern.length) {
+      this.finishWinding(sheave, bobbin);
+      return;
+    }
+
+    const nextDirection = requiredDirection(bobbin);
+    this.setMessage(
+      `Section ${bobbin.completedSections}/${bobbin.seamPattern.length} set — release, then wind ${directionName(nextDirection)}`,
+    );
   }
 
   finishWinding(sheave, bobbin) {
+    if (bobbin.completedSections !== bobbin.seamPattern.length) return;
     this.thread -= SHEAVE_COST;
-    bobbin.isWinding = false;
     bobbin.engaged = true;
-    bobbin.windingPoints += SHEAVE_COST;
     bobbin.feedback = 1;
     this.completedSheaves.push(sheave.id);
-    this.windingInput = null;
     this.setMessage(`${sheave.name} bobbin activated — ${SHEAVE_COST} thread wound`);
     if (this.completedSheaves.length === this.level.pattern.length) {
       this.finishLevel();
@@ -267,6 +326,7 @@ export class Game {
         (bobbin.rotation + bobbin.angularVelocity * bobbin.rotationDirection * dt + Math.PI * 2) %
         (Math.PI * 2);
       bobbin.feedback = Math.max(0, bobbin.feedback - dt * 1.5);
+      bobbin.errorFeedback = Math.max(0, bobbin.errorFeedback - dt * 1.8);
     });
   }
 
@@ -759,24 +819,37 @@ export class Game {
         ctx.beginPath();
         ctx.arc(0, 0, 25 + progress * 13, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.fillStyle = "#fff0b7";
+        ctx.fillStyle = bobbin.engaged ? "#fff0b7" : "#d9f1dc";
         ctx.font = "bold 9px Trebuchet MS, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("ENGAGED", 0, -40 - progress * 8);
+        ctx.fillText(bobbin.engaged ? "ENGAGED" : "SECTION SET", 0, -40 - progress * 8);
+        ctx.globalAlpha = 1;
+      }
+      if (bobbin.errorFeedback > 0) {
+        ctx.globalAlpha = bobbin.errorFeedback;
+        ctx.strokeStyle = "#e77867";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, 42, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "#ffe1d4";
+        ctx.font = "bold 9px Trebuchet MS, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("WRONG WAY", 0, -49);
         ctx.globalAlpha = 1;
       }
       if (isNext) {
         ctx.strokeStyle = "rgba(246, 212, 125, 0.9)";
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(0, 0, 29 + Math.sin(performance.now() / 220) * 2, 0, Math.PI * 2);
+        ctx.arc(0, 0, 39 + Math.sin(performance.now() / 220) * 2, 0, Math.PI * 2);
         ctx.stroke();
       }
       if (hovered) {
         ctx.strokeStyle = "rgba(255, 246, 205, 0.9)";
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(0, 0, 34, 0, Math.PI * 2);
+        ctx.arc(0, 0, 45, 0, Math.PI * 2);
         ctx.stroke();
         if (isNext && bobbin.windingProgress === 0) {
           ctx.fillStyle = COLORS.cream;
@@ -785,6 +858,7 @@ export class Game {
           ctx.fillText("HOLD TO WIND", 0, -39);
         }
       }
+      this.drawSeamTargets(bobbin);
 
       ctx.fillStyle = complete ? "#a96945" : "#80694a";
       ctx.beginPath();
@@ -795,27 +869,28 @@ export class Game {
       ctx.beginPath();
       ctx.arc(0, 0, 18, 0, Math.PI * 2);
       ctx.stroke();
-      if (bobbin.windingProgress > 0) {
-        ctx.strokeStyle = complete ? COLORS.thread : COLORS.gold;
-        ctx.lineWidth = 4;
-        ctx.lineCap = "round";
-        const endAngle =
-          -Math.PI / 2 + bobbin.windingProgress * Math.PI * 2 * bobbin.windingDirection;
-        ctx.beginPath();
-        ctx.arc(0, 0, 25, -Math.PI / 2, endAngle, bobbin.windingDirection < 0);
-        ctx.stroke();
-      }
       if (bobbin.isWinding) {
         ctx.fillStyle = COLORS.cream;
         ctx.font = "bold 9px Trebuchet MS, sans-serif";
         ctx.textAlign = "center";
-        const direction = bobbin.windingDirection > 0 ? "CW" : "CCW";
-        ctx.fillText(`${direction} ${Math.round(bobbin.windingProgress * 100)}%`, 0, -39);
+        const direction = directionName(bobbin.windingDirection).toUpperCase();
+        const progress = Math.round(bobbin.sectionProgress * 100);
+        ctx.fillText(
+          `${bobbin.completedSections + 1}/${bobbin.seamPattern.length} ${direction} ${progress}%`,
+          0,
+          -39,
+        );
       } else if (bobbin.windingProgress > 0 && !complete) {
         ctx.fillStyle = COLORS.cream;
         ctx.font = "bold 9px Trebuchet MS, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText(`PAUSED ${Math.round(bobbin.windingProgress * 100)}%`, 0, -39);
+        const sectionProgress =
+          bobbin.sectionProgress > 0 ? ` ${Math.round(bobbin.sectionProgress * 100)}%` : "";
+        ctx.fillText(
+          `SEAM ${bobbin.completedSections}/${bobbin.seamPattern.length}${sectionProgress}`,
+          0,
+          -39,
+        );
       }
 
       ctx.save();
@@ -876,6 +951,54 @@ export class Game {
       }
       ctx.restore();
     });
+  }
+
+  drawSeamTargets(bobbin) {
+    const ctx = this.ctx;
+    const count = bobbin.seamPattern.length;
+    const step = (Math.PI * 2) / count;
+    for (let section = 0; section < count; section += 1) {
+      const direction = bobbin.seamPattern[section] === "cw" ? 1 : -1;
+      const start = -Math.PI / 2 + section * step + 0.12;
+      const end = -Math.PI / 2 + (section + 1) * step - 0.12;
+      const center = (start + end) / 2;
+      const completed = section < bobbin.completedSections;
+      const current = section === bobbin.completedSections;
+      const color = completed
+        ? "#74aa85"
+        : current
+          ? "#f4cf77"
+          : "rgba(221, 235, 230, 0.72)";
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(0, 0, 29, start, end);
+      ctx.stroke();
+
+      if (current && bobbin.sectionProgress > 0) {
+        const progressStart = direction > 0 ? start : end;
+        const progressEnd = progressStart + direction * (end - start) * bobbin.sectionProgress;
+        ctx.strokeStyle = COLORS.thread;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 29, progressStart, progressEnd, direction < 0);
+        ctx.stroke();
+      }
+
+      ctx.save();
+      ctx.translate(Math.cos(center) * 34, Math.sin(center) * 34);
+      ctx.rotate(center + direction * Math.PI / 2);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(0, -3.5);
+      ctx.lineTo(3.5, 3);
+      ctx.lineTo(-3.5, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   drawPlayer() {
@@ -1017,17 +1140,30 @@ export class Game {
       ? this.bobbinStates.get(this.windingInput.sheaveId)
       : null;
     const pausedBobbin = next ? this.bobbinStates.get(next.id) : null;
+    const required = pausedBobbin ? requiredDirection(pausedBobbin) : 1;
     let status = next
-      ? `Hold E or click-hold ${next.name} to wind · Shift+E / right-click reverses`
+      ? `${next.name} seam 0/${pausedBobbin.seamPattern.length} · next ${directionName(required)}`
       : "Line complete";
     if (this.messageTimer > 0) status = this.message;
-    if (pausedBobbin && pausedBobbin.windingProgress > 0 && !activeBobbin) {
-      status = `${next.name} winding paused at ${Math.round(pausedBobbin.windingProgress * 100)}% — hold again to resume`;
+    if (
+      pausedBobbin &&
+      !activeBobbin &&
+      pausedBobbin.errorFeedback === 0 &&
+      (pausedBobbin.completedSections > 0 || pausedBobbin.sectionProgress > 0)
+    ) {
+      const currentPercent = Math.round(pausedBobbin.sectionProgress * 100);
+      const partial = currentPercent > 0 ? ` · current section ${currentPercent}%` : "";
+      status =
+        `Seam ${pausedBobbin.completedSections}/${pausedBobbin.seamPattern.length} complete · ` +
+        `next ${directionName(required)} · release/re-hold${partial}`;
     }
     if (activeBobbin) {
-      const direction = activeBobbin.windingDirection > 0 ? "CW" : "CCW";
+      const direction = directionName(activeBobbin.windingDirection).toUpperCase();
       const sheave = this.level.sheaves.find((item) => item.id === this.windingInput.sheaveId);
-      status = `Winding ${sheave.name} ${direction} · ${Math.round(activeBobbin.windingProgress * 100)}%`;
+      status =
+        `${sheave.name} section ${activeBobbin.completedSections + 1}/` +
+        `${activeBobbin.seamPattern.length} ${direction} · ` +
+        `${Math.round(activeBobbin.sectionProgress * 100)}%`;
     }
     ctx.fillText(status, WORLD.width / 2, 466, 710);
     ctx.textBaseline = "alphabetic";
@@ -1052,7 +1188,7 @@ export class Game {
     let subtitle;
     if (this.state === "ready") {
       title = this.level.name;
-      subtitle = "Follow the stitch order. Gather thread as you go.";
+      subtitle = "Match each bobbin's three seam sections to its direction arrows.";
     } else if (this.state === "levelComplete") {
       title = "A lovely line!";
       subtitle = `Level score added. Total score: ${this.score}`;

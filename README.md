@@ -17,7 +17,7 @@ Serve the project directory with any static web server (ES modules are not relia
 - **Enter**: start or continue
 - **R**: restart the current level
 
-Collect thread spools, follow the seam pattern shown at the top, and hold to wind each cable sheave in order. Winding takes time, can be paused and resumed, and consumes thread only when complete. Ride through both snowy mountain levels to finish the game.
+Collect thread spools, follow the seam order at the top, and match the clockwise/counter-clockwise markers around each bobbin. Release and begin a new hold for each of the three sections. A wrong direction resets only the current section. Winding can be paused and resumed, and consumes thread only when the full bobbin pattern is complete.
 
 ## Project structure
 
