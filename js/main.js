@@ -21,6 +21,14 @@ function frame(timestamp) {
 window.addEventListener("keydown", (event) => game.handleKeyDown(event));
 window.addEventListener("keyup", (event) => game.handleKeyUp(event));
 window.addEventListener("blur", () => game.clearKeys());
-canvas.addEventListener("pointerdown", () => canvas.focus());
+canvas.addEventListener("pointerdown", (event) => {
+  canvas.focus();
+  game.handlePointerDown(event);
+});
+canvas.addEventListener("pointermove", (event) => game.handlePointerMove(event));
+canvas.addEventListener("pointerleave", () => game.handlePointerLeave());
+canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+window.addEventListener("pointerup", () => game.handlePointerUp());
+window.addEventListener("pointercancel", () => game.handlePointerUp());
 
 requestAnimationFrame(frame);

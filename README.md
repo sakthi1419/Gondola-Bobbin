@@ -12,11 +12,12 @@ Serve the project directory with any static web server (ES modules are not relia
 
 - **W / A / S / D** or **Arrow keys**: move
 - **Space**: hop
-- **E**: activate and wind the next bobbin in the seam pattern
+- **Hold E** or **click and hold a bobbin**: wind the next bobbin in the seam pattern
+- **Shift + E** or **right-click and hold a bobbin**: reverse winding direction
 - **Enter**: start or continue
 - **R**: restart the current level
 
-Collect thread spools, follow the seam pattern shown at the top, and wind each cable sheave in order. Ride through both snowy mountain levels to finish the game.
+Collect thread spools, follow the seam pattern shown at the top, and hold to wind each cable sheave in order. Winding takes time, can be paused and resumed, and consumes thread only when complete. Ride through both snowy mountain levels to finish the game.
 
 ## Project structure
 

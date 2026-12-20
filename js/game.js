@@ -9,6 +9,8 @@ const COLORS = {
   thread: "#b95845",
   gold: "#d69d42",
 };
+const WINDING_SECONDS = 1.5;
+const INTERACTION_RADIUS = 62;
 
 export class Game {
   constructor(canvas, context) {
@@ -23,6 +25,8 @@ export class Game {
     this.errorCount = 0;
     this.completedSheaves = [];
     this.bobbinStates = new Map();
+    this.windingInput = null;
+    this.pointerPosition = null;
     this.thread = 0;
     this.collectedSpools = new Set();
     this.player = null;
@@ -43,12 +47,17 @@ export class Game {
         {
           rotation: index * 0.42,
           angularVelocity: 0.42 + index * 0.04,
+          rotationDirection: 1,
+          windingDirection: 1,
           engaged: false,
+          isWinding: false,
+          windingProgress: 0,
           windingPoints: 0,
           feedback: 0,
         },
       ]),
     );
+    this.windingInput = null;
     this.collectedSpools = new Set();
     this.errorCount = 0;
     this.state = "ready";
@@ -86,7 +95,8 @@ export class Game {
       }
     }
     if (key === "e" && !event.repeat && this.state === "playing") {
-      this.windSheave();
+      const nextId = this.level.pattern[this.completedSheaves.length];
+      this.beginWinding(nextId, event.shiftKey ? -1 : 1, "keyboard");
     }
     if (key === " " && !event.repeat && this.state === "playing") {
       this.player.hop();
@@ -94,40 +104,168 @@ export class Game {
   }
 
   handleKeyUp(event) {
-    this.keys.delete(event.key.toLowerCase());
+    const key = event.key.toLowerCase();
+    this.keys.delete(key);
+    if (key === "e") this.stopWinding("keyboard");
   }
 
   clearKeys() {
     this.keys.clear();
+    this.windingInput = null;
+    this.bobbinStates.forEach((bobbin) => {
+      bobbin.isWinding = false;
+    });
+  }
+
+  handlePointerDown(event) {
+    if (this.state !== "playing" || ![0, 2].includes(event.button)) return;
+    event.preventDefault();
+    const point = this.getPointerPosition(event);
+    this.pointerPosition = point;
+    const clickedSheave = this.level.sheaves.find(
+      (sheave) => Math.hypot(point.x - sheave.x, point.y - 385) <= 28,
+    );
+    if (!clickedSheave) return;
+    this.beginWinding(clickedSheave.id, event.button === 2 ? -1 : 1, "mouse");
+  }
+
+  handlePointerMove(event) {
+    this.pointerPosition = this.getPointerPosition(event);
+  }
+
+  handlePointerLeave() {
+    this.pointerPosition = null;
+    this.stopWinding("mouse");
+  }
+
+  handlePointerUp() {
+    this.stopWinding("mouse");
+  }
+
+  getPointerPosition(event) {
+    const bounds = this.canvas.getBoundingClientRect();
+    return {
+      x: ((event.clientX - bounds.left) / bounds.width) * WORLD.width,
+      y: ((event.clientY - bounds.top) / bounds.height) * WORLD.height,
+    };
   }
 
   update(dt) {
     if (this.messageTimer > 0) this.messageTimer = Math.max(0, this.messageTimer - dt);
+    if (this.state === "playing") {
+      this.player.update(
+        dt,
+        {
+          left: this.keys.has("a") || this.keys.has("arrowleft"),
+          right: this.keys.has("d") || this.keys.has("arrowright"),
+          up: this.keys.has("w") || this.keys.has("arrowup"),
+          down: this.keys.has("s") || this.keys.has("arrowdown"),
+        },
+        this.level.obstacles,
+        WORLD.groundY,
+        WORLD.width,
+        WORLD.playTop,
+      );
+      this.collectSpools();
+      this.updateWinding(dt);
+    } else {
+      this.windingInput = null;
+      this.bobbinStates.forEach((bobbin) => {
+        bobbin.isWinding = false;
+      });
+    }
     this.updateBobbins(dt);
-    if (this.state !== "playing") return;
+  }
 
-    this.player.update(
-      dt,
-      {
-        left: this.keys.has("a") || this.keys.has("arrowleft"),
-        right: this.keys.has("d") || this.keys.has("arrowright"),
-        up: this.keys.has("w") || this.keys.has("arrowup"),
-        down: this.keys.has("s") || this.keys.has("arrowdown"),
-      },
-      this.level.obstacles,
-      WORLD.groundY,
-      WORLD.width,
-      WORLD.playTop,
+  beginWinding(sheaveId, direction, source) {
+    const nextId = this.level.pattern[this.completedSheaves.length];
+    if (!nextId || this.state !== "playing") return;
+    if (sheaveId !== nextId) {
+      this.errorCount += 1;
+      this.setMessage("Follow the stitch order to wind this bobbin");
+      return;
+    }
+
+    const sheave = this.level.sheaves.find((item) => item.id === sheaveId);
+    const center = this.player.center;
+    if (Math.hypot(center.x - sheave.x, center.y - 385) > INTERACTION_RADIUS) {
+      this.setMessage(`Move closer to the ${sheave.name} bobbin`);
+      return;
+    }
+    if (this.thread < SHEAVE_COST) {
+      this.setMessage("Not enough thread — collect a spool before winding");
+      return;
+    }
+
+    const bobbin = this.bobbinStates.get(sheaveId);
+    bobbin.windingDirection = direction;
+    this.windingInput = { sheaveId, direction, source };
+    this.setMessage(
+      `Winding ${sheave.name} ${direction > 0 ? "clockwise" : "counter-clockwise"}`,
     );
-    this.collectSpools();
+  }
+
+  stopWinding(source) {
+    if (!this.windingInput || (source && this.windingInput.source !== source)) return;
+    const bobbin = this.bobbinStates.get(this.windingInput.sheaveId);
+    if (bobbin) bobbin.isWinding = false;
+    this.windingInput = null;
+  }
+
+  updateWinding(dt) {
+    this.bobbinStates.forEach((bobbin) => {
+      bobbin.isWinding = false;
+    });
+    if (!this.windingInput) return;
+
+    const nextId = this.level.pattern[this.completedSheaves.length];
+    if (this.windingInput.sheaveId !== nextId) {
+      this.windingInput = null;
+      return;
+    }
+    const sheave = this.level.sheaves.find((item) => item.id === nextId);
+    const bobbin = this.bobbinStates.get(nextId);
+    const center = this.player.center;
+    if (Math.hypot(center.x - sheave.x, center.y - 385) > INTERACTION_RADIUS) {
+      this.stopWinding();
+      this.setMessage("Stay close to the bobbin while winding");
+      return;
+    }
+    if (this.thread < SHEAVE_COST) {
+      this.stopWinding();
+      this.setMessage("Not enough thread — collect a spool before winding");
+      return;
+    }
+
+    bobbin.isWinding = true;
+    bobbin.windingDirection = this.windingInput.direction;
+    bobbin.rotationDirection = this.windingInput.direction;
+    bobbin.windingProgress = Math.min(1, bobbin.windingProgress + dt / WINDING_SECONDS);
+    if (bobbin.windingProgress >= 1) this.finishWinding(sheave, bobbin);
+  }
+
+  finishWinding(sheave, bobbin) {
+    this.thread -= SHEAVE_COST;
+    bobbin.isWinding = false;
+    bobbin.engaged = true;
+    bobbin.windingPoints += SHEAVE_COST;
+    bobbin.feedback = 1;
+    this.completedSheaves.push(sheave.id);
+    this.windingInput = null;
+    this.setMessage(`${sheave.name} bobbin activated — ${SHEAVE_COST} thread wound`);
+    if (this.completedSheaves.length === this.level.pattern.length) {
+      this.finishLevel();
+    }
   }
 
   updateBobbins(dt) {
     this.bobbinStates.forEach((bobbin) => {
-      const targetSpeed = bobbin.engaged ? 2.4 : 0.42;
+      const targetSpeed = bobbin.engaged ? 2.4 : bobbin.isWinding ? 1.8 : 0.42;
       const response = 1 - Math.exp(-4.5 * dt);
       bobbin.angularVelocity += (targetSpeed - bobbin.angularVelocity) * response;
-      bobbin.rotation = (bobbin.rotation + bobbin.angularVelocity * dt) % (Math.PI * 2);
+      bobbin.rotation =
+        (bobbin.rotation + bobbin.angularVelocity * bobbin.rotationDirection * dt + Math.PI * 2) %
+        (Math.PI * 2);
       bobbin.feedback = Math.max(0, bobbin.feedback - dt * 1.5);
     });
   }
@@ -150,41 +288,6 @@ export class Game {
     });
   }
 
-  windSheave() {
-    const nextId = this.level.pattern[this.completedSheaves.length];
-    if (!nextId) return;
-    const target = this.level.sheaves.find((sheave) => sheave.id === nextId);
-    const playerCenter = this.player.center;
-    if (Math.hypot(playerCenter.x - target.x, playerCenter.y - 385) > 62) {
-      this.setMessage("Move closer to the highlighted sheave");
-      return;
-    }
-
-    const nearby = this.level.sheaves.find(
-      (sheave) => Math.abs(sheave.x - playerCenter.x) < 62,
-    );
-    if (!nearby || nearby.id !== nextId) {
-      this.errorCount += 1;
-      this.setMessage("Not that stitch — follow the pattern card");
-      return;
-    }
-    if (this.thread < SHEAVE_COST) {
-      this.setMessage("Not enough thread — collect a spool or press R to retry");
-      return;
-    }
-
-    this.thread -= SHEAVE_COST;
-    const bobbin = this.bobbinStates.get(target.id);
-    bobbin.engaged = true;
-    bobbin.windingPoints += SHEAVE_COST;
-    bobbin.feedback = 1;
-    this.completedSheaves.push(nextId);
-    this.setMessage(`${target.name} bobbin activated — ${SHEAVE_COST} winding points`);
-    if (this.completedSheaves.length === this.level.pattern.length) {
-      this.finishLevel();
-    }
-  }
-
   finishLevel() {
     const levelBonus = 100 + this.thread * 5 - this.errorCount * 10;
     this.score += Math.max(0, levelBonus);
@@ -204,6 +307,7 @@ export class Game {
     this.drawCable();
     this.drawSpools();
     this.drawObstacles();
+    this.drawWindingThread();
     this.drawSheaves();
     this.drawPlayer();
     this.drawHud();
@@ -513,6 +617,13 @@ export class Game {
       const sheave = this.level.sheaves.find((item) => item.id === id);
       points.push({ x: sheave.x, y: 385 });
     });
+    const partialSheaveId = this.level.sheaves.find((sheave) => {
+      const bobbin = this.bobbinStates.get(sheave.id);
+      return bobbin.windingProgress > 0 && !bobbin.engaged;
+    });
+    if (partialSheaveId) {
+      points.push({ x: partialSheaveId.x, y: 385 });
+    }
     if (points.length < 2) return;
 
     ctx.save();
@@ -530,6 +641,48 @@ export class Game {
     ctx.strokeStyle = COLORS.thread;
     ctx.lineWidth = 4;
     ctx.setLineDash([8, 5]);
+    const partialBobbin = partialSheaveId
+      ? this.bobbinStates.get(partialSheaveId.id)
+      : null;
+    const direction = partialBobbin ? partialBobbin.windingDirection : 1;
+    ctx.lineDashOffset = (-performance.now() / 45) * direction;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawWindingThread() {
+    if (!this.windingInput) return;
+    const bobbin = this.bobbinStates.get(this.windingInput.sheaveId);
+    if (!bobbin || bobbin.windingProgress <= 0) return;
+    const sheave = this.level.sheaves.find(
+      (item) => item.id === this.windingInput.sheaveId,
+    );
+    const from = {
+      x: this.player.x + this.player.width / 2 + (this.player.facing === "left" ? 9 : -9),
+      y: this.player.y + 22,
+    };
+    const to = { x: sheave.x, y: 385 };
+    const controlX = (from.x + to.x) / 2;
+    const controlY = (from.y + to.y) / 2 - this.windingInput.direction * 18;
+    const ctx = this.ctx;
+
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.quadraticCurveTo(controlX, controlY, to.x, to.y);
+    ctx.strokeStyle = "rgba(70, 47, 42, 0.42)";
+    ctx.lineWidth = 5;
+    ctx.setLineDash([]);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.quadraticCurveTo(controlX, controlY, to.x, to.y);
+    ctx.strokeStyle = COLORS.thread;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([5, 4]);
+    ctx.lineDashOffset = (-performance.now() / 35) * this.windingInput.direction;
     ctx.stroke();
     ctx.restore();
   }
@@ -592,6 +745,9 @@ export class Game {
       const complete = this.completedSheaves.includes(sheave.id);
       const isNext = sheave.id === nextId && this.state === "playing";
       const bobbin = this.bobbinStates.get(sheave.id);
+      const hovered =
+        this.pointerPosition &&
+        Math.hypot(this.pointerPosition.x - sheave.x, this.pointerPosition.y - 385) <= 28;
       const y = 385;
       ctx.save();
       ctx.translate(sheave.x, y);
@@ -616,6 +772,19 @@ export class Game {
         ctx.arc(0, 0, 29 + Math.sin(performance.now() / 220) * 2, 0, Math.PI * 2);
         ctx.stroke();
       }
+      if (hovered) {
+        ctx.strokeStyle = "rgba(255, 246, 205, 0.9)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 34, 0, Math.PI * 2);
+        ctx.stroke();
+        if (isNext && bobbin.windingProgress === 0) {
+          ctx.fillStyle = COLORS.cream;
+          ctx.font = "bold 9px Trebuchet MS, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("HOLD TO WIND", 0, -39);
+        }
+      }
 
       ctx.fillStyle = complete ? "#a96945" : "#80694a";
       ctx.beginPath();
@@ -626,6 +795,28 @@ export class Game {
       ctx.beginPath();
       ctx.arc(0, 0, 18, 0, Math.PI * 2);
       ctx.stroke();
+      if (bobbin.windingProgress > 0) {
+        ctx.strokeStyle = complete ? COLORS.thread : COLORS.gold;
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        const endAngle =
+          -Math.PI / 2 + bobbin.windingProgress * Math.PI * 2 * bobbin.windingDirection;
+        ctx.beginPath();
+        ctx.arc(0, 0, 25, -Math.PI / 2, endAngle, bobbin.windingDirection < 0);
+        ctx.stroke();
+      }
+      if (bobbin.isWinding) {
+        ctx.fillStyle = COLORS.cream;
+        ctx.font = "bold 9px Trebuchet MS, sans-serif";
+        ctx.textAlign = "center";
+        const direction = bobbin.windingDirection > 0 ? "CW" : "CCW";
+        ctx.fillText(`${direction} ${Math.round(bobbin.windingProgress * 100)}%`, 0, -39);
+      } else if (bobbin.windingProgress > 0 && !complete) {
+        ctx.fillStyle = COLORS.cream;
+        ctx.font = "bold 9px Trebuchet MS, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`PAUSED ${Math.round(bobbin.windingProgress * 100)}%`, 0, -39);
+      }
 
       ctx.save();
       ctx.rotate(bobbin.rotation);
@@ -728,8 +919,10 @@ export class Game {
     pixel("#344b58", 6, 9 - armOffset, 2, 5);
     pixel("#e6b278", -8, 13 + armOffset, 2, 2);
     pixel("#e6b278", 6, 13 - armOffset, 2, 2);
-    pixel("#bf713d", -7, 11, 2, 3);
-    pixel("#eef1e6", -6, 14, 2, 1);
+    pixel("#a95f43", -8, 10, 4, 5);
+    pixel("#f2c276", -8, 10, 4, 1);
+    pixel("#f2c276", -8, 14, 4, 1);
+    pixel("#f8e6b5", -6, 11, 1, 3);
 
     pixel("#d79b6a", -4, 3, 8, 5);
     pixel("#c78058", -5, 5, 1, 2);
@@ -820,13 +1013,23 @@ export class Game {
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#f7f0dc";
     ctx.font = "bold 12px Trebuchet MS, sans-serif";
-    const fallback = next ? `Find ${next.name} and press E to wind` : "Line complete";
-    ctx.fillText(
-      this.messageTimer > 0 ? this.message : fallback,
-      WORLD.width / 2,
-      466,
-      710,
-    );
+    const activeBobbin = this.windingInput
+      ? this.bobbinStates.get(this.windingInput.sheaveId)
+      : null;
+    const pausedBobbin = next ? this.bobbinStates.get(next.id) : null;
+    let status = next
+      ? `Hold E or click-hold ${next.name} to wind · Shift+E / right-click reverses`
+      : "Line complete";
+    if (this.messageTimer > 0) status = this.message;
+    if (pausedBobbin && pausedBobbin.windingProgress > 0 && !activeBobbin) {
+      status = `${next.name} winding paused at ${Math.round(pausedBobbin.windingProgress * 100)}% — hold again to resume`;
+    }
+    if (activeBobbin) {
+      const direction = activeBobbin.windingDirection > 0 ? "CW" : "CCW";
+      const sheave = this.level.sheaves.find((item) => item.id === this.windingInput.sheaveId);
+      status = `Winding ${sheave.name} ${direction} · ${Math.round(activeBobbin.windingProgress * 100)}%`;
+    }
+    ctx.fillText(status, WORLD.width / 2, 466, 710);
     ctx.textBaseline = "alphabetic";
   }
 
