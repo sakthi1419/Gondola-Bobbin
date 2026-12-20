@@ -28,16 +28,39 @@ export const LEVELS = [
   },
   {
     name: "Moss & Moonflower",
-    subtitle: "Keep the valley's night-blooming line aloft",
-    instruction: "Follow the stitch order and match each bobbin's seam arrows.",
+    subtitle: "Cross the moonlit ridge's four linked sheave rings",
+    instruction: "Collect every spool, then follow the four-step patterns in order.",
     cloudDrift: 1,
+    requiresSpoolBeforeWinding: true,
+    environment: {
+      theme: "moonlit-ridge",
+      extraPylons: [400],
+      cabinPhases: [0.12, 0.72, 1.35],
+      palette: {
+        skyTop: "#14294c",
+        skyMid: "#536c8d",
+        skyBottom: "#ccd9df",
+        moon: "#f7efcf",
+        farMountain: "#657d9c",
+        nearMountain: "#405979",
+        snow: "#edf2f2",
+        groundTop: "#e4ecee",
+        groundMid: "#bdccd9",
+        groundBottom: "#8199b3",
+      },
+    },
+    mechanicalLinks: [
+      ["willow", "clover"],
+      ["clover", "moss"],
+      ["moss", "moonflower"],
+    ],
     playerStart: { x: 48, groundY: 420 },
     boundaries: { left: 8, right: 792, top: 124, bottom: 420 },
     sheaveY: 385,
     spoolY: 398,
     initialThread: 6,
-    threadCapacity: 12,
-    lowThreadThreshold: 3,
+    threadCapacity: 10,
+    lowThreadThreshold: 4,
     timeLimit: 240,
     sheaves: [
       {
@@ -45,35 +68,35 @@ export const LEVELS = [
         x: 160,
         glyph: "V",
         name: "Willow",
-        seamPattern: ["ccw", "cw", "ccw"],
+        seamPattern: ["ccw", "cw", "ccw", "cw"],
       },
       {
         id: "clover",
         x: 345,
         glyph: "O",
         name: "Clover",
-        seamPattern: ["cw", "ccw", "cw"],
+        seamPattern: ["cw", "ccw", "cw", "ccw"],
       },
       {
         id: "moss",
         x: 530,
         glyph: "X",
         name: "Moss",
-        seamPattern: ["ccw", "ccw", "cw"],
+        seamPattern: ["ccw", "ccw", "cw", "cw"],
       },
       {
         id: "moonflower",
         x: 690,
         glyph: "+",
         name: "Moonflower",
-        seamPattern: ["cw", "ccw", "cw"],
+        seamPattern: ["cw", "ccw", "cw", "ccw"],
       },
     ],
-    pattern: ["willow", "moss", "clover", "moonflower"],
+    pattern: ["willow", "clover", "moss", "moonflower"],
     spools: [
-      { x: 250, amount: 2 },
-      { x: 455, amount: 2 },
-      { x: 610, amount: 2 },
+      { x: 120, amount: 4 },
+      { x: 300, amount: 4 },
+      { x: 480, amount: 4 },
     ],
     obstacles: [
       { x: 235, y: 392, width: 38, height: 28 },
@@ -136,9 +159,19 @@ export function getLevelColliders(level) {
     width: 42,
     height: 44,
   }));
+  const extraPylonColliders = [];
+  const extraPylons = level.environment ? level.environment.extraPylons || [] : [];
+  extraPylons.forEach((x) => {
+    const supportY = cableY(x);
+    extraPylonColliders.push(
+      { x: x - 26, y: supportY + 4, width: 52, height: 8 },
+      { x: x - 17, y: supportY + 11, width: 34, height: 354 - supportY - 11 },
+    );
+  });
   return [
     ...level.obstacles,
     ...STRUCTURE_COLLIDERS,
+    ...extraPylonColliders,
     ...CABLEWAY_COLLIDERS,
     ...bobbinColliders,
   ];

@@ -291,7 +291,7 @@ export class Game {
     const sheave = this.level.sheaves.find((item) => item.id === sheaveId);
     this.selectedSheaveId = sheaveId;
     if (this.level.requiresSpoolBeforeWinding && this.collectedSpools.size === 0) {
-      this.setMessage("Tutorial: collect the +2 spool before winding Fern");
+      this.setMessage(`Tutorial: ${this.firstSpoolInstruction().replace(/^Collect/, "collect")}`);
       return;
     }
     const center = this.player.center;
@@ -314,6 +314,14 @@ export class Game {
     this.setMessage(
       `Winding ${sheave.name} ${directionName(direction)}`,
     );
+  }
+
+  firstSpoolInstruction() {
+    const firstSpool = this.level.spools[0];
+    const firstSheave = this.level.sheaves.find(
+      (item) => item.id === this.level.pattern[0],
+    );
+    return `collect the +${firstSpool.amount} spool before winding ${firstSheave.name}`;
   }
 
   stopWinding(source) {
@@ -510,55 +518,102 @@ export class Game {
 
   drawLandscape() {
     const ctx = this.ctx;
+    const time = performance.now() / 1000;
     const sky = ctx.createLinearGradient(0, 0, 0, WORLD.height);
     const eveningLevel = this.levelIndex === 1;
-    sky.addColorStop(0, eveningLevel ? "#75aed4" : "#80c8e8");
-    sky.addColorStop(0.62, eveningLevel ? "#c4e0ea" : "#d3edf0");
-    sky.addColorStop(1, "#eaf3e9");
+    const environment = this.level.environment;
+    const palette = environment && environment.palette;
+    sky.addColorStop(0, palette ? palette.skyTop : eveningLevel ? "#75aed4" : "#80c8e8");
+    sky.addColorStop(0.62, palette ? palette.skyMid : eveningLevel ? "#c4e0ea" : "#d3edf0");
+    sky.addColorStop(1, palette ? palette.skyBottom : "#eaf3e9");
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, WORLD.width, WORLD.height);
 
-    ctx.fillStyle = eveningLevel ? "rgba(255, 226, 173, 0.24)" : "rgba(255, 250, 216, 0.5)";
-    ctx.beginPath();
-    ctx.arc(683, 151, 43, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = eveningLevel ? "#ffe2a5" : "#fff3c8";
-    ctx.beginPath();
-    ctx.arc(683, 151, 23, 0, Math.PI * 2);
-    ctx.fill();
+    if (palette) {
+      this.drawMoonlitAurora(time);
+      ctx.fillStyle = "rgba(201, 224, 242, 0.14)";
+      ctx.beginPath();
+      ctx.arc(683, 151, 43, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = palette.moon;
+      ctx.beginPath();
+      ctx.arc(683, 151, 23, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = palette.skyTop;
+      ctx.beginPath();
+      ctx.arc(693, 143, 21, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = eveningLevel
+        ? "rgba(255, 226, 173, 0.24)"
+        : "rgba(255, 250, 216, 0.5)";
+      ctx.beginPath();
+      ctx.arc(683, 151, 43, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = eveningLevel ? "#ffe2a5" : "#fff3c8";
+      ctx.beginPath();
+      ctx.arc(683, 151, 23, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    const time = performance.now() / 1000;
     const cloudTime = time * this.level.cloudDrift;
     this.drawCloud(((cloudTime * 7 + 34) % 970) - 85, 151, 1);
     this.drawCloud(((cloudTime * 4.5 + 405) % 1040) - 100, 206, 0.68);
     this.drawCloud(((cloudTime * 5.5 + 720) % 1100) - 100, 126, 0.5);
 
-    this.drawMountainRange(
-      [
-        [0, 310], [73, 220], [126, 134], [169, 208], [202, 166], [266, 283],
-        [319, 230], [376, 140], [418, 213], [456, 180], [518, 294], [590, 193],
-        [638, 116], [685, 205], [740, 161], [800, 250], [800, 420], [0, 420],
-      ],
-      "#9dbdce",
-    );
-    this.drawSnowCap([[126, 134], [108, 174], [124, 163], [139, 179], [148, 166]], "#f4f7ed");
-    this.drawSnowCap([[376, 140], [354, 185], [375, 169], [393, 185], [404, 165]], "#f5f7ef");
-    this.drawSnowCap([[638, 116], [615, 163], [636, 151], [651, 169], [668, 154]], "#f8f7ed");
-    this.drawMountainRange(
-      [
-        [0, 348], [80, 284], [149, 322], [220, 220], [282, 298], [342, 276],
-        [406, 340], [486, 243], [546, 317], [622, 269], [698, 214], [756, 298],
-        [800, 273], [800, 420], [0, 420],
-      ],
-      eveningLevel ? "#68889e" : "#7095a8",
-    );
-    this.drawSnowCap([[220, 220], [201, 260], [218, 247], [235, 263], [245, 249]], "#edf4ef");
-    this.drawSnowCap([[486, 243], [467, 278], [484, 265], [500, 280], [511, 263]], "#edf4ef");
-    this.drawSnowCap([[698, 214], [679, 251], [697, 237], [715, 256], [727, 239]], "#f0f5ee");
-    this.drawMountainFacets();
-    this.drawPines();
+    if (palette) {
+      this.drawMountainRange(
+        [
+          [0, 315], [62, 258], [125, 179], [168, 237], [232, 199], [286, 122],
+          [327, 196], [381, 164], [431, 99], [476, 194], [531, 151], [584, 226],
+          [651, 112], [702, 185], [758, 143], [800, 204], [800, 420], [0, 420],
+        ],
+        palette.farMountain,
+      );
+      this.drawSnowCap([[125, 179], [111, 208], [127, 198], [141, 215], [152, 195]], palette.snow);
+      this.drawSnowCap([[286, 122], [265, 165], [284, 151], [301, 169], [316, 151]], palette.snow);
+      this.drawSnowCap([[431, 99], [409, 146], [430, 129], [447, 150], [463, 132]], palette.snow);
+      this.drawSnowCap([[651, 112], [628, 159], [649, 143], [666, 164], [683, 144]], palette.snow);
+      this.drawMountainRange(
+        [
+          [0, 352], [75, 314], [150, 333], [222, 270], [285, 318], [356, 242],
+          [420, 312], [491, 263], [557, 322], [624, 238], [693, 302], [757, 258],
+          [800, 284], [800, 420], [0, 420],
+        ],
+        palette.nearMountain,
+      );
+      this.drawSnowCap([[222, 270], [208, 291], [224, 286], [237, 299], [247, 286]], palette.snow);
+      this.drawSnowCap([[356, 242], [339, 276], [357, 263], [374, 281], [389, 263]], palette.snow);
+      this.drawSnowCap([[624, 238], [605, 274], [624, 258], [641, 278], [656, 260]], palette.snow);
+      this.drawMoonlitMountainFacets();
+    } else {
+      this.drawMountainRange(
+        [
+          [0, 310], [73, 220], [126, 134], [169, 208], [202, 166], [266, 283],
+          [319, 230], [376, 140], [418, 213], [456, 180], [518, 294], [590, 193],
+          [638, 116], [685, 205], [740, 161], [800, 250], [800, 420], [0, 420],
+        ],
+        "#9dbdce",
+      );
+      this.drawSnowCap([[126, 134], [108, 174], [124, 163], [139, 179], [148, 166]], "#f4f7ed");
+      this.drawSnowCap([[376, 140], [354, 185], [375, 169], [393, 185], [404, 165]], "#f5f7ef");
+      this.drawSnowCap([[638, 116], [615, 163], [636, 151], [651, 169], [668, 154]], "#f8f7ed");
+      this.drawMountainRange(
+        [
+          [0, 348], [80, 284], [149, 322], [220, 220], [282, 298], [342, 276],
+          [406, 340], [486, 243], [546, 317], [622, 269], [698, 214], [756, 298],
+          [800, 273], [800, 420], [0, 420],
+        ],
+        eveningLevel ? "#68889e" : "#7095a8",
+      );
+      this.drawSnowCap([[220, 220], [201, 260], [218, 247], [235, 263], [245, 249]], "#edf4ef");
+      this.drawSnowCap([[486, 243], [467, 278], [484, 265], [500, 280], [511, 263]], "#edf4ef");
+      this.drawSnowCap([[698, 214], [679, 251], [697, 237], [715, 256], [727, 239]], "#f0f5ee");
+      this.drawMountainFacets();
+    }
+    this.drawPines(palette);
 
-    ctx.fillStyle = "#c5dadd";
+    ctx.fillStyle = palette ? "#afc0d0" : "#c5dadd";
     ctx.beginPath();
     ctx.moveTo(0, 397);
     ctx.lineTo(115, 377);
@@ -574,9 +629,9 @@ export class Game {
     ctx.fill();
 
     const ground = ctx.createLinearGradient(0, WORLD.groundY, 0, WORLD.height);
-    ground.addColorStop(0, "#f1f5ed");
-    ground.addColorStop(0.38, "#dce9e9");
-    ground.addColorStop(1, "#b6d2d9");
+    ground.addColorStop(0, palette ? palette.groundTop : "#f1f5ed");
+    ground.addColorStop(0.38, palette ? palette.groundMid : "#dce9e9");
+    ground.addColorStop(1, palette ? palette.groundBottom : "#b6d2d9");
     ctx.fillStyle = ground;
     ctx.fillRect(0, WORLD.groundY, WORLD.width, WORLD.height - WORLD.groundY);
     ctx.fillStyle = "#f8f8ef";
@@ -589,6 +644,48 @@ export class Game {
     }
 
     this.drawCableway(time);
+  }
+
+  drawMoonlitAurora(time) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = 0.66 + Math.sin(time * 0.5) * 0.08;
+    const aurora = ctx.createLinearGradient(0, 48, 0, 176);
+    aurora.addColorStop(0, "rgba(87, 190, 185, 0.02)");
+    aurora.addColorStop(0.55, "rgba(104, 214, 190, 0.22)");
+    aurora.addColorStop(1, "rgba(138, 161, 220, 0.02)");
+    ctx.fillStyle = aurora;
+    ctx.beginPath();
+    ctx.moveTo(-20, 128);
+    ctx.bezierCurveTo(150, 82 + Math.sin(time * 0.35) * 9, 250, 165, 410, 112);
+    ctx.bezierCurveTo(560, 63, 681, 132, 820, 79);
+    ctx.lineTo(820, 110);
+    ctx.bezierCurveTo(665, 164, 560, 95, 416, 143);
+    ctx.bezierCurveTo(251, 196, 123, 108, -20, 157);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  drawMoonlitMountainFacets() {
+    const ctx = this.ctx;
+    ctx.fillStyle = "rgba(19, 39, 72, 0.26)";
+    [
+      [[168, 237], [232, 199], [214, 268]],
+      [[327, 196], [381, 164], [356, 242]],
+      [[476, 194], [531, 151], [557, 322]],
+      [[702, 185], [758, 143], [757, 258]],
+      [[285, 318], [356, 242], [338, 329]],
+      [[491, 263], [557, 322], [526, 338]],
+      [[693, 302], [757, 258], [744, 334]],
+    ].forEach((triangle) => {
+      ctx.beginPath();
+      ctx.moveTo(triangle[0][0], triangle[0][1]);
+      ctx.lineTo(triangle[1][0], triangle[1][1]);
+      ctx.lineTo(triangle[2][0], triangle[2][1]);
+      ctx.closePath();
+      ctx.fill();
+    });
   }
 
   drawCloud(x, y, scale) {
@@ -650,7 +747,7 @@ export class Game {
     });
   }
 
-  drawPines() {
+  drawPines(palette) {
     const ctx = this.ctx;
     const pines = [
       [55, 379, 0.75], [126, 373, 0.58], [188, 385, 0.52], [294, 373, 0.72],
@@ -661,9 +758,9 @@ export class Game {
       ctx.save();
       ctx.translate(x, y);
       ctx.scale(scale, scale);
-      ctx.fillStyle = "#547b8a";
+      ctx.fillStyle = palette ? "#344d70" : "#547b8a";
       ctx.fillRect(-2, -13, 4, 17);
-      ctx.fillStyle = "#477587";
+      ctx.fillStyle = palette ? "#294365" : "#477587";
       ctx.fillRect(-11, -9, 22, 5);
       ctx.fillRect(-8, -16, 16, 5);
       ctx.fillRect(-5, -23, 10, 6);
@@ -706,43 +803,50 @@ export class Game {
     ctx.lineTo(endX, cableY(endX) + 10);
     ctx.stroke();
 
-    this.drawPylon(278, cableY(278));
-    this.drawPylon(523, cableY(523));
+    const extraPylons =
+      this.level.environment && this.level.environment.extraPylons
+        ? this.level.environment.extraPylons
+        : [];
+    [278, 523, ...extraPylons].forEach((x) => this.drawPylon(x, cableY(x)));
     const progressOnLine = (phase) => {
       const position = (time * 0.045 + phase) % 2;
       return position <= 1 ? position : 2 - position;
     };
-    [progressOnLine(0.12), progressOnLine(1.12)].forEach((progress, index) => {
+    const cabinPhases =
+      (this.level.environment && this.level.environment.cabinPhases) || [0.12, 1.12];
+    cabinPhases.forEach((phase, index) => {
+      const progress = progressOnLine(phase);
       const x = startX + 30 + progress * (endX - startX - 60);
-      this.drawGondolaCabin(x, cableY(x) + index * 10, index === 0);
+      this.drawGondolaCabin(x, cableY(x) + (index % 2) * 10, index === 0);
     });
   }
 
   drawStation(x, y, upper) {
     const ctx = this.ctx;
     const bodyY = y + 24;
-    ctx.fillStyle = "#55768a";
+    const moonlit = this.level.environment && this.level.environment.theme === "moonlit-ridge";
+    ctx.fillStyle = moonlit ? "#344c70" : "#55768a";
     ctx.fillRect(x + 11, bodyY + 35, 7, 33);
     ctx.fillRect(x + 68, bodyY + 35, 7, 33);
-    ctx.fillStyle = upper ? "#6d8fa1" : "#557f91";
+    ctx.fillStyle = moonlit ? (upper ? "#506a91" : "#405d83") : upper ? "#6d8fa1" : "#557f91";
     ctx.fillRect(x, bodyY, 86, 38);
-    ctx.fillStyle = "#45677b";
+    ctx.fillStyle = moonlit ? "#263f62" : "#45677b";
     ctx.fillRect(x - 5, bodyY - 5, 96, 9);
     ctx.fillStyle = "#edf3e9";
     ctx.fillRect(x + 7, bodyY + 5, 20, 15);
     ctx.fillRect(x + 34, bodyY + 5, 20, 15);
     ctx.fillRect(x + 61, bodyY + 5, 18, 15);
-    ctx.fillStyle = "#83b8c5";
+    ctx.fillStyle = moonlit ? "#9bc8d4" : "#83b8c5";
     ctx.fillRect(x + 10, bodyY + 8, 14, 9);
     ctx.fillRect(x + 37, bodyY + 8, 14, 9);
     ctx.fillRect(x + 64, bodyY + 8, 12, 9);
-    ctx.fillStyle = "#334f63";
+    ctx.fillStyle = moonlit ? "#243b5c" : "#334f63";
     ctx.fillRect(x + 37, bodyY + 24, 13, 14);
     ctx.fillStyle = "#f2f4e9";
     ctx.fillRect(x - 3, bodyY - 9, 92, 4);
     ctx.fillStyle = "#e3edf0";
     ctx.fillRect(x + 21, y - 4, 44, 5);
-    ctx.fillStyle = "#354f62";
+    ctx.fillStyle = moonlit ? "#263e5f" : "#354f62";
     ctx.fillRect(x + 27, y - 9, 4, 13);
     ctx.fillRect(x + 55, y - 9, 4, 13);
   }
@@ -769,22 +873,23 @@ export class Game {
   drawGondolaCabin(x, cableY, sunlit) {
     const ctx = this.ctx;
     const cabinY = cableY + 17;
-    ctx.fillStyle = "#465d6e";
+    const moonlit = this.level.environment && this.level.environment.theme === "moonlit-ridge";
+    ctx.fillStyle = moonlit ? "#304866" : "#465d6e";
     ctx.fillRect(Math.round(x) - 2, cableY - 2, 4, 17);
     ctx.fillRect(Math.round(x) - 8, cabinY - 3, 16, 4);
-    ctx.fillStyle = sunlit ? "#c76d4b" : "#526e81";
+    ctx.fillStyle = sunlit ? (moonlit ? "#c37b65" : "#c76d4b") : moonlit ? "#3d587d" : "#526e81";
     ctx.beginPath();
     ctx.roundRect(Math.round(x) - 16, cabinY, 32, 27, 5);
     ctx.fill();
-    ctx.fillStyle = sunlit ? "#e98b5b" : "#7396a7";
+    ctx.fillStyle = sunlit ? (moonlit ? "#db9a79" : "#e98b5b") : moonlit ? "#6281a5" : "#7396a7";
     ctx.fillRect(Math.round(x) - 18, cabinY - 2, 36, 5);
-    ctx.fillStyle = "#d9eff0";
+    ctx.fillStyle = moonlit ? "#b9dbe5" : "#d9eff0";
     ctx.fillRect(Math.round(x) - 10, cabinY + 5, 7, 10);
     ctx.fillRect(Math.round(x) + 3, cabinY + 5, 7, 10);
     ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
     ctx.fillRect(Math.round(x) - 9, cabinY + 6, 2, 4);
     ctx.fillRect(Math.round(x) + 4, cabinY + 6, 2, 4);
-    ctx.fillStyle = "#465d6e";
+    ctx.fillStyle = moonlit ? "#304866" : "#465d6e";
     ctx.fillRect(Math.round(x) - 12, cabinY + 19, 24, 3);
   }
 
@@ -806,6 +911,8 @@ export class Game {
     ctx.lineTo(773, cableY - 2);
     ctx.stroke();
     ctx.restore();
+
+    if (this.level.mechanicalLinks) this.drawMechanicalLinks();
 
     const points = [{ x: this.level.playerStart.x + 10, y: cableY }];
     this.completedSheaves.forEach((id) => {
@@ -848,6 +955,53 @@ export class Game {
     ctx.lineDashOffset = (-performance.now() / 45) * direction;
     ctx.stroke();
     ctx.restore();
+  }
+
+  drawMechanicalLinks() {
+    const ctx = this.ctx;
+    this.level.mechanicalLinks.forEach(([fromId, toId], index) => {
+      const from = this.level.sheaves.find((sheave) => sheave.id === fromId);
+      const to = this.level.sheaves.find((sheave) => sheave.id === toId);
+      if (!from || !to) return;
+      const startX = from.x + 20;
+      const endX = to.x - 20;
+      const middleX = (startX + endX) / 2;
+      const middleY = this.level.sheaveY - 35 - (index % 2) * 9;
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(startX, this.level.sheaveY);
+      ctx.quadraticCurveTo(middleX, middleY, endX, this.level.sheaveY);
+      ctx.strokeStyle = "rgba(25, 45, 70, 0.8)";
+      ctx.lineWidth = 8;
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(125, 210, 196, 0.95)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([6, 5]);
+      ctx.lineDashOffset = (performance.now() / 45) * (index % 2 ? -1 : 1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.translate(middleX, middleY);
+      ctx.rotate((performance.now() / 1000) * (index % 2 ? -0.8 : 0.8));
+      ctx.fillStyle = "#294564";
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#c1dfd5";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let tooth = 0; tooth < 6; tooth += 1) {
+        const angle = (tooth / 6) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(angle) * 3, Math.sin(angle) * 3);
+        ctx.lineTo(Math.cos(angle) * 7, Math.sin(angle) * 7);
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
   }
 
   drawWindingThread() {
@@ -1410,7 +1564,8 @@ export class Game {
     } else if (this.state === "levelComplete" || this.state === "gameComplete") {
       objective = "Seam route complete · Every bobbin is safely stitched";
     } else if (this.level.requiresSpoolBeforeWinding && this.collectedSpools.size === 0) {
-      objective = `STEP 1 · Collect the +2 spool before winding Fern · ${this.thread}/${this.level.threadCapacity} thread`;
+      objective = `STEP 1 · ${this.firstSpoolInstruction()} · ` +
+        `${this.thread}/${this.level.threadCapacity} thread`;
     } else {
       const nextId = this.level.pattern[this.completedSheaves.length];
       const sheave = this.level.sheaves.find((item) => item.id === nextId);
@@ -1459,7 +1614,7 @@ export class Game {
       if (/wrong|low thread|empty|time is up/i.test(status)) color = "#ffc2a9";
       else if (/spool collected|activated|section set/i.test(status)) color = "#d6e8ba";
     } else if (this.level.requiresSpoolBeforeWinding && this.collectedSpools.size === 0) {
-      status = "TUTORIAL  ·  Collect the +2 thread spool before winding Fern";
+      status = `TUTORIAL  ·  ${this.firstSpoolInstruction().replace(" spool", " thread spool")}`;
       color = "#f3d888";
     } else if (activeBobbin) {
       const direction = directionName(activeBobbin.windingDirection).toUpperCase();
