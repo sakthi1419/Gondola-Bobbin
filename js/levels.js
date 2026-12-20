@@ -5,6 +5,7 @@ export const LEVELS = [
     initialThread: 6,
     threadCapacity: 9,
     lowThreadThreshold: 3,
+    timeLimit: 180,
     sheaves: [
       {
         id: "brook",
@@ -45,6 +46,7 @@ export const LEVELS = [
     initialThread: 6,
     threadCapacity: 12,
     lowThreadThreshold: 3,
+    timeLimit: 240,
     sheaves: [
       {
         id: "willow",

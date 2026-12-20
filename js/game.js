@@ -20,6 +20,13 @@ function requiredDirection(bobbin) {
   return bobbin.seamPattern[bobbin.completedSections] === "cw" ? 1 : -1;
 }
 
+function formatTime(seconds) {
+  const totalSeconds = Math.ceil(Math.max(0, seconds));
+  const minutes = Math.floor(totalSeconds / 60);
+  const remainder = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+}
+
 export class Game {
   constructor(canvas, context) {
     this.canvas = canvas;
@@ -48,9 +55,11 @@ export class Game {
   }
 
   loadLevel() {
+    this.keys.clear();
     this.solidColliders = getLevelColliders(this.level);
     this.player = new Player(WORLD.startX, WORLD.groundY);
     this.thread = Math.min(this.level.initialThread, this.level.threadCapacity);
+    this.timeRemaining = this.level.timeLimit;
     this.completedSheaves = [];
     this.bobbinStates = new Map(
       this.level.sheaves.map((sheave, index) => [
@@ -86,11 +95,17 @@ export class Game {
 
   handleKeyDown(event) {
     const key = event.key.toLowerCase();
-    if (["arrowleft", "arrowright", "arrowup", "arrowdown", " "].includes(key)) {
+    if (
+      ["arrowleft", "arrowright", "arrowup", "arrowdown", " ", "escape"].includes(key)
+    ) {
       event.preventDefault();
     }
-    this.keys.add(key);
 
+    if ((key === "p" || key === "escape") && !event.repeat) {
+      if (this.state === "playing") this.pause();
+      else if (this.state === "paused") this.resume();
+      return;
+    }
     if (key === "r") {
       this.loadLevel();
       return;
@@ -98,6 +113,9 @@ export class Game {
     if (key === "enter") {
       if (this.state === "ready") this.state = "playing";
       else if (this.state === "outOfThread") {
+        this.loadLevel();
+        this.state = "playing";
+      } else if (this.state === "timeExpired") {
         this.loadLevel();
         this.state = "playing";
       } else if (this.state === "levelComplete") {
@@ -115,12 +133,15 @@ export class Game {
         this.score = 0;
         this.loadLevel();
       }
+      return;
     }
-    if (key === "e" && !event.repeat && this.state === "playing") {
+    if (this.state !== "playing") return;
+    this.keys.add(key);
+    if (key === "e" && !event.repeat) {
       const nextId = this.level.pattern[this.completedSheaves.length];
       this.beginWinding(nextId, event.shiftKey ? -1 : 1, "keyboard");
     }
-    if (key === " " && !event.repeat && this.state === "playing") {
+    if (key === " " && !event.repeat) {
       this.player.hop();
     }
   }
@@ -129,6 +150,24 @@ export class Game {
     const key = event.key.toLowerCase();
     this.keys.delete(key);
     if (key === "e") this.stopWinding("keyboard");
+  }
+
+  pause() {
+    if (this.state !== "playing") return;
+    this.state = "paused";
+    this.keys.clear();
+    this.handlePointerUp();
+    this.windingInput = null;
+    this.setMessage("Trail paused — timer stopped");
+    this.bobbinStates.forEach((bobbin) => {
+      bobbin.isWinding = false;
+    });
+  }
+
+  resume() {
+    if (this.state !== "paused") return;
+    this.state = "playing";
+    this.setMessage("Back to the trail");
   }
 
   clearKeys() {
@@ -203,7 +242,13 @@ export class Game {
   }
 
   update(dt) {
-    if (this.messageTimer > 0) this.messageTimer = Math.max(0, this.messageTimer - dt);
+    if (this.state === "playing" && this.messageTimer > 0) {
+      this.messageTimer = Math.max(0, this.messageTimer - dt);
+    }
+    if (this.state === "playing") {
+      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+      if (this.timeRemaining === 0) this.failForTime();
+    }
     if (this.state === "playing") {
       this.player.update(
         dt,
@@ -226,7 +271,7 @@ export class Game {
         bobbin.isWinding = false;
       });
     }
-    this.updateBobbins(dt);
+    if (this.state !== "paused") this.updateBobbins(dt);
   }
 
   beginWinding(sheaveId, direction, source) {
@@ -375,6 +420,18 @@ export class Game {
     this.messageTimer = 0;
   }
 
+  failForTime() {
+    if (this.state !== "playing") return;
+    this.windingInput = null;
+    this.keys.clear();
+    this.bobbinStates.forEach((bobbin) => {
+      bobbin.isWinding = false;
+    });
+    this.state = "timeExpired";
+    this.message = "Time is up";
+    this.messageTimer = 0;
+  }
+
   updateBobbins(dt) {
     this.bobbinStates.forEach((bobbin) => {
       const targetSpeed = bobbin.engaged ? 2.4 : bobbin.isWinding ? 1.8 : 0.42;
@@ -440,6 +497,7 @@ export class Game {
     this.drawSheaves();
     this.drawPlayer();
     this.drawHud();
+    this.drawObjective();
     this.drawStatus();
     if (this.state !== "playing") this.drawOverlay();
   }
@@ -1160,34 +1218,62 @@ export class Game {
     ctx.restore();
   }
 
-  drawHud() {
+  drawHudPanel(x, y, width, height, fill, stroke) {
     const ctx = this.ctx;
-    ctx.fillStyle = "rgba(249, 245, 224, 0.94)";
+    ctx.fillStyle = fill;
     ctx.beginPath();
-    ctx.roundRect(16, 14, 768, 99, 14);
+    ctx.roundRect(x, y, width, height, 13);
     ctx.fill();
-    ctx.strokeStyle = "rgba(73, 101, 69, 0.16)";
+    ctx.strokeStyle = stroke;
     ctx.lineWidth = 1;
     ctx.stroke();
+  }
 
-    ctx.textAlign = "left";
+  drawHud() {
+    const ctx = this.ctx;
+    const panelGradient = ctx.createLinearGradient(0, 14, 0, 122);
+    panelGradient.addColorStop(0, "rgba(252, 249, 236, 0.97)");
+    panelGradient.addColorStop(1, "rgba(231, 239, 223, 0.96)");
+    this.drawHudPanel(16, 14, 768, 108, panelGradient, "rgba(73, 101, 69, 0.24)");
+
+    ctx.fillStyle = "#d4e2d7";
+    ctx.beginPath();
+    ctx.moveTo(299, 109);
+    ctx.lineTo(314, 88);
+    ctx.lineTo(327, 102);
+    ctx.lineTo(337, 92);
+    ctx.lineTo(348, 109);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#fdfcf3";
+    ctx.beginPath();
+    ctx.moveTo(309, 95);
+    ctx.lineTo(314, 88);
+    ctx.lineTo(320, 95);
+    ctx.lineTo(315, 93);
+    ctx.closePath();
+    ctx.fill();
+
     ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
     ctx.fillStyle = COLORS.ink;
     ctx.font = "bold 11px Trebuchet MS, sans-serif";
-    ctx.fillText(`G0974   •   LEVEL ${this.levelIndex + 1} / ${LEVELS.length}`, 34, 36);
+    ctx.fillText("GONDOLA BOBBIN  ·  G0974", 34, 36);
+    ctx.textAlign = "right";
+    ctx.fillStyle = COLORS.muted;
+    ctx.fillText(`LEVEL ${this.levelIndex + 1} / ${LEVELS.length}`, 320, 36);
+    ctx.textAlign = "left";
+    ctx.fillStyle = COLORS.ink;
     ctx.font = "bold 22px Georgia, serif";
     ctx.fillText(this.level.name, 34, 63);
     ctx.fillStyle = COLORS.muted;
     ctx.font = "12px Trebuchet MS, sans-serif";
-    ctx.fillText(this.level.subtitle, 34, 84);
+    ctx.fillText(this.level.subtitle, 34, 84, 260);
 
     const meterX = 350;
-    const meterY = 42;
     const meterWidth = 162;
-    const meterHeight = 10;
     const threadRatio = Math.max(0, Math.min(1, this.thread / this.level.threadCapacity));
     const lowThread = this.thread <= this.level.lowThreadThreshold;
-    ctx.textAlign = "left";
     ctx.fillStyle = COLORS.muted;
     ctx.font = "bold 10px Trebuchet MS, sans-serif";
     ctx.fillText("THREAD", meterX, 32);
@@ -1197,98 +1283,179 @@ export class Game {
     ctx.fillText(`${this.thread} / ${this.level.threadCapacity}`, meterX + meterWidth, 32);
     ctx.fillStyle = "#dbe4dc";
     ctx.beginPath();
-    ctx.roundRect(meterX, meterY, meterWidth, meterHeight, 5);
+    ctx.roundRect(meterX, 40, meterWidth, 9, 5);
     ctx.fill();
     if (threadRatio > 0) {
       ctx.fillStyle = this.thread === 0 ? "#b95845" : lowThread ? "#d28a43" : "#628c69";
       ctx.beginPath();
-      ctx.roundRect(meterX, meterY, meterWidth * threadRatio, meterHeight, 5);
+      ctx.roundRect(meterX, 40, meterWidth * threadRatio, 9, 5);
       ctx.fill();
     }
+
     ctx.textAlign = "left";
     ctx.fillStyle = this.thread === 0 ? "#b95845" : lowThread ? "#b56b38" : COLORS.muted;
     ctx.font = "bold 9px Trebuchet MS, sans-serif";
     ctx.fillText(
       this.thread === 0 ? "EMPTY SPOOL" : lowThread ? "LOW THREAD" : "THREAD SUPPLY",
       meterX,
-      72,
+      64,
     );
     ctx.textAlign = "right";
-    ctx.fillStyle = COLORS.muted;
+    ctx.fillStyle = COLORS.ink;
     ctx.font = "bold 11px Trebuchet MS, sans-serif";
-    ctx.fillText(`SCORE  ${this.score}`, meterX + meterWidth, 72);
+    ctx.fillText(`SCORE  ${this.score}`, meterX + meterWidth, 64);
 
     ctx.textAlign = "left";
     ctx.fillStyle = COLORS.muted;
     ctx.font = "bold 9px Trebuchet MS, sans-serif";
-    ctx.fillText("STITCH ORDER", 540, 30);
+    ctx.fillText("TIME", meterX, 91);
+    ctx.textAlign = "right";
+    ctx.fillStyle = this.timeRemaining <= 30 ? COLORS.thread : COLORS.ink;
+    ctx.font = "bold 17px Georgia, serif";
+    ctx.fillText(formatTime(this.timeRemaining), meterX + meterWidth, 94);
+
+    const nextId = this.level.pattern[this.completedSheaves.length];
+    ctx.textAlign = "left";
+    ctx.fillStyle = COLORS.muted;
+    ctx.font = "bold 9px Trebuchet MS, sans-serif";
+    ctx.fillText("STITCH ORDER", 540, 29);
     const patternX = 546;
     this.level.pattern.forEach((id, index) => {
       const sheave = this.level.sheaves.find((item) => item.id === id);
+      const bobbin = this.bobbinStates.get(id);
       const done = index < this.completedSheaves.length;
+      const progress = Math.min(
+        1,
+        (bobbin.completedSections + bobbin.sectionProgress) / bobbin.seamPattern.length,
+      );
       const x = patternX + index * 56;
       ctx.fillStyle = done ? "#d8e2c5" : "#e9e4ce";
       ctx.beginPath();
-      ctx.arc(x + 13, 57, 14, 0, Math.PI * 2);
+      ctx.arc(x + 13, 54, 13, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = done ? COLORS.green : id === nextId ? COLORS.gold : "#c5cfbf";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x + 13, 54, 17, 0, Math.PI * 2);
+      ctx.stroke();
+      if (progress > 0) {
+        ctx.strokeStyle = done ? COLORS.green : id === nextId ? COLORS.gold : "#8ba08b";
+        ctx.beginPath();
+        ctx.arc(x + 13, 54, 17, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.strokeStyle = done ? COLORS.green : "#b9b797";
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(x + 13, 54, 13, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = done ? COLORS.green : COLORS.ink;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.font = "bold 11px Trebuchet MS, sans-serif";
-      ctx.fillText(sheave.glyph, x + 13, 57);
+      ctx.fillText(sheave.glyph, x + 13, 54);
       ctx.textBaseline = "alphabetic";
       ctx.fillStyle = COLORS.muted;
       ctx.font = "bold 8px Trebuchet MS, sans-serif";
-      ctx.fillText(sheave.name.toUpperCase(), x + 13, 83);
+      ctx.fillText(sheave.name.toUpperCase(), x + 13, 80);
+      ctx.font = "bold 8px Trebuchet MS, sans-serif";
+      ctx.fillText(`${bobbin.completedSections}/${bobbin.seamPattern.length}`, x + 13, 94);
     });
     ctx.textAlign = "left";
   }
 
+  drawObjective() {
+    const ctx = this.ctx;
+    this.drawHudPanel(
+      16,
+      423,
+      768,
+      27,
+      "rgba(249, 245, 224, 0.95)",
+      "rgba(73, 101, 69, 0.24)",
+    );
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.fillStyle = COLORS.green;
+    ctx.font = "bold 9px Trebuchet MS, sans-serif";
+    ctx.fillText("OBJECTIVE", 31, 436);
+
+    let objective;
+    if (this.state === "ready") {
+      objective = "Follow the stitch order, match each arrow, and collect spools · ENTER to begin";
+    } else if (this.state === "paused") {
+      objective = "Paused · Countdown and worker are on hold";
+    } else if (this.state === "timeExpired") {
+      objective = "Time limit reached · Retry the level to try the seam again";
+    } else if (this.state === "outOfThread") {
+      objective = "Thread depleted · Retry and collect the spools along the route";
+    } else if (this.state === "levelComplete" || this.state === "gameComplete") {
+      objective = "Seam route complete · Every bobbin is safely stitched";
+    } else {
+      const nextId = this.level.pattern[this.completedSheaves.length];
+      const sheave = this.level.sheaves.find((item) => item.id === nextId);
+      const bobbin = nextId ? this.bobbinStates.get(nextId) : null;
+      if (!sheave || !bobbin) {
+        objective = "All seam sections complete";
+      } else {
+        const direction = requiredDirection(bobbin) > 0 ? "CW" : "CCW";
+        const lowThread = this.thread <= this.level.lowThreadThreshold;
+        objective =
+          `${this.completedSheaves.length}/${this.level.pattern.length} bobbins · ` +
+          `Next ${sheave.name}: ${direction} section ${bobbin.completedSections + 1}/` +
+          `${bobbin.seamPattern.length} · ${lowThread ? "LOW THREAD — " : ""}collect spools`;
+      }
+    }
+    ctx.fillStyle = COLORS.ink;
+    ctx.font = "bold 10px Trebuchet MS, sans-serif";
+    ctx.fillText(objective, 105, 436, 660);
+    ctx.textBaseline = "alphabetic";
+  }
+
   drawStatus() {
     const ctx = this.ctx;
-    ctx.fillStyle = "rgba(24, 58, 45, 0.72)";
-    ctx.beginPath();
-    ctx.roundRect(16, 447, 768, 39, 11);
-    ctx.fill();
+    this.drawHudPanel(16, 454, 768, 32, "rgba(24, 58, 45, 0.88)", "rgba(231, 215, 164, 0.42)");
     const nextId = this.level.pattern[this.completedSheaves.length];
     const next = this.level.sheaves.find((sheave) => sheave.id === nextId);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = "#f7f0dc";
-    ctx.font = "bold 12px Trebuchet MS, sans-serif";
+    const bobbin = next ? this.bobbinStates.get(next.id) : null;
     const activeBobbin = this.windingInput
       ? this.bobbinStates.get(this.windingInput.sheaveId)
       : null;
-    const pausedBobbin = next ? this.bobbinStates.get(next.id) : null;
-    const required = pausedBobbin ? requiredDirection(pausedBobbin) : 1;
-    let status = next
-      ? `${next.name} seam 0/${pausedBobbin.seamPattern.length} · next ${directionName(required)}`
-      : "Line complete";
-    if (this.messageTimer > 0) status = this.message;
-    if (
-      pausedBobbin &&
-      !activeBobbin &&
-      pausedBobbin.errorFeedback === 0 &&
-      (pausedBobbin.completedSections > 0 || pausedBobbin.sectionProgress > 0)
-    ) {
-      const currentPercent = Math.round(pausedBobbin.sectionProgress * 100);
-      const partial = currentPercent > 0 ? ` · current section ${currentPercent}%` : "";
-      status =
-        `Seam ${pausedBobbin.completedSections}/${pausedBobbin.seamPattern.length} complete · ` +
-        `next ${directionName(required)} · release/re-hold${partial}`;
-    }
-    if (activeBobbin) {
+    let status;
+    let color = COLORS.cream;
+    if (this.state === "paused") {
+      status = "PAUSED  ·  Timer and movement stopped  ·  Press P or Esc to resume";
+      color = "#f3d888";
+    } else if (this.state === "timeExpired") {
+      status = "TIME IS UP  ·  Press Enter to retry the level";
+      color = "#ffc2a9";
+    } else if (this.state === "outOfThread") {
+      status = "THREAD EMPTY  ·  Press Enter to retry the level";
+      color = "#ffc2a9";
+    } else if (this.messageTimer > 0) {
+      status = this.message;
+      if (/wrong|low thread|empty|time is up/i.test(status)) color = "#ffc2a9";
+      else if (/spool collected|activated|section set/i.test(status)) color = "#d6e8ba";
+    } else if (activeBobbin) {
       const direction = directionName(activeBobbin.windingDirection).toUpperCase();
       const sheave = this.level.sheaves.find((item) => item.id === this.windingInput.sheaveId);
       status =
-        `${sheave.name} section ${activeBobbin.completedSections + 1}/` +
-        `${activeBobbin.seamPattern.length} ${direction} · ` +
+        `${sheave.name}  ·  SECTION ${activeBobbin.completedSections + 1}/` +
+        `${activeBobbin.seamPattern.length} ${direction}  ·  ` +
         `${Math.round(activeBobbin.sectionProgress * 100)}%`;
+    } else if (next && bobbin) {
+      status =
+        `NEXT  ${next.name.toUpperCase()}  ·  SECTION ${bobbin.completedSections + 1}/` +
+        `${bobbin.seamPattern.length} ${directionName(requiredDirection(bobbin)).toUpperCase()}` +
+        "  ·  HOLD E OR CLICK TO WIND";
+    } else {
+      status = "All line sections complete";
     }
-    ctx.fillText(status, WORLD.width / 2, 466, 710);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = color;
+    ctx.font = "bold 11px Trebuchet MS, sans-serif";
+    ctx.fillText(status, WORLD.width / 2, 470, 730);
     ctx.textBaseline = "alphabetic";
   }
 
@@ -1311,7 +1478,13 @@ export class Game {
     let subtitle;
     if (this.state === "ready") {
       title = this.level.name;
-      subtitle = "Match each bobbin's three seam sections to its direction arrows.";
+      subtitle = "Match each seam arrow, collect spools, and finish before the timer expires.";
+    } else if (this.state === "paused") {
+      title = "Trail paused";
+      subtitle = "Your worker, winding progress, and countdown are safely on hold.";
+    } else if (this.state === "timeExpired") {
+      title = "Time is up";
+      subtitle = "The seam is unfinished. Retry the level and follow the stitch order.";
     } else if (this.state === "outOfThread") {
       title = "Thread spool empty";
       subtitle = "The seam is incomplete. Restart the level and collect every thread spool.";
@@ -1328,12 +1501,13 @@ export class Game {
     ctx.fillText(subtitle, 400, 270, 370);
     ctx.fillStyle = COLORS.thread;
     ctx.font = "bold 13px Trebuchet MS, sans-serif";
-    const action =
-      this.state === "outOfThread"
-        ? "PRESS ENTER TO RETRY LEVEL"
-        : this.state === "gameComplete"
-          ? "ENTER TO PLAY AGAIN"
-          : "PRESS ENTER TO CONTINUE";
+    let action;
+    if (this.state === "paused") action = "PRESS P OR ESC TO RESUME";
+    else if (this.state === "outOfThread" || this.state === "timeExpired") {
+      action = "PRESS ENTER TO RETRY LEVEL";
+    } else if (this.state === "gameComplete") action = "ENTER TO PLAY AGAIN";
+    else if (this.state === "ready") action = "PRESS ENTER TO BEGIN";
+    else action = "PRESS ENTER TO CONTINUE";
     ctx.fillText(action, 400, 315);
     ctx.textAlign = "left";
   }

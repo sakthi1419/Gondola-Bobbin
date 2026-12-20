@@ -16,9 +16,12 @@ Serve the project directory with any static web server (ES modules are not relia
 - **Click a bobbin**: select it; **drag while winding** to position the visible thread strand
 - **Shift + E** or **right-click and hold a bobbin**: reverse winding direction
 - **Enter**: start or continue
+- **P** or **Escape**: pause or resume (the countdown stops while paused)
 - **R**: restart the current level
 
 Each level has a limited thread capacity (9 units in Fern & Feather, 12 in Moss & Moonflower). Collect spools to refill the meter. Follow the seam order and clockwise/counter-clockwise markers around each bobbin, releasing and starting a new hold for each section. Every correctly wound section consumes one thread unit; a wrong direction resets only the current section. If the thread runs out before the seam is complete, the level fails and can be retried with Enter or R.
+
+The HUD shows a 3-minute timer for Fern & Feather and a 4-minute timer for Moss & Moonflower. Time pauses with the game; if it reaches zero, retry the level with Enter or R.
 
 The worker collides with snow obstacles, bobbin wheels, tramway stations, pylon supports, and the overhead tram cables. Move within range to wind a bobbin; spools are collected by touching them.
 
