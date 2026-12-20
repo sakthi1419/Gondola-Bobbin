@@ -29,7 +29,7 @@ export class Player {
     this.hopTime = 0;
   }
 
-  update(dt, input, colliders, bounds) {
+  update(dt, input, colliders, bounds, windForce = 0) {
     let horizontal = Number(input.right) - Number(input.left);
     let vertical = Number(input.down) - Number(input.up);
     const magnitude = Math.hypot(horizontal, vertical);
@@ -44,7 +44,11 @@ export class Player {
     }
 
     const smoothing = 1 - Math.exp(-16 * dt);
-    this.vx += (horizontal * this.speed - this.vx) * smoothing;
+    const targetVx = Math.max(
+      -this.speed,
+      Math.min(this.speed, horizontal * this.speed + windForce),
+    );
+    this.vx += (targetVx - this.vx) * smoothing;
     this.vy += (vertical * this.speed - this.vy) * smoothing;
     if (magnitude === 0) {
       if (Math.abs(this.vx) < 2) this.vx = 0;

@@ -59,6 +59,20 @@ export class Game {
     this.levelStartScore = this.score;
     this.solidColliders = getLevelColliders(this.level);
     this.player = new Player(this.level.playerStart.x, this.level.playerStart.groundY);
+    const crosswind =
+      this.level.environment && this.level.environment.crosswind
+        ? this.level.environment.crosswind
+        : null;
+    this.wind = crosswind
+      ? {
+          time: 0,
+          direction: 1,
+          strength: 0,
+          forceX: 0,
+          cableStability: 1,
+        }
+      : null;
+    if (this.wind) this.updateWind(0);
     this.gearDriverId =
       this.level.mechanicalLinks && this.level.mechanicalLinks.length > 0
         ? this.level.mechanicalLinks[0].from
@@ -253,11 +267,55 @@ export class Game {
     };
   }
 
+  updateWind(dt) {
+    if (!this.wind) return;
+    const config = this.level.environment.crosswind;
+    this.wind.time += dt;
+    const directionWave = Math.sin(this.wind.time * config.directionRate + 0.5);
+    const gustWave = 0.5 + 0.5 * Math.sin(this.wind.time * config.gustRate + 1.1);
+    const gustStrength = 0.55 + gustWave * 0.45;
+    this.wind.direction = directionWave >= 0 ? 1 : -1;
+    this.wind.strength = Math.abs(directionWave) * gustStrength;
+    this.wind.forceX = this.wind.direction * this.wind.strength * config.playerForce;
+    this.wind.cableStability = 1 - this.wind.strength * 0.55;
+  }
+
+  isStrongCrosswind() {
+    return (
+      this.wind !== null &&
+      this.wind.strength >= this.level.environment.crosswind.strongThreshold
+    );
+  }
+
+  getWindingRadius() {
+    if (!this.wind || !this.isStrongCrosswind()) return INTERACTION_RADIUS;
+    const threshold = this.level.environment.crosswind.strongThreshold;
+    const intensity = (this.wind.strength - threshold) / (1 - threshold);
+    return INTERACTION_RADIUS - intensity * this.level.environment.crosswind.radiusPenalty;
+  }
+
+  getCableSway(x) {
+    if (!this.wind) return 0;
+    const config = this.level.environment.crosswind;
+    const progress = Math.max(0, Math.min(1, (x - 77) / (728 - 77)));
+    const stabilityLoss = (1 - this.wind.cableStability) / 0.55;
+    const phase = this.wind.time * 1.4 * this.wind.direction;
+    const wave = Math.sin(progress * Math.PI * 4 + phase);
+    return wave * stabilityLoss * config.cableSway * Math.sin(progress * Math.PI);
+  }
+
+  getBobbinTargetSpeed(bobbin) {
+    const baseSpeed = bobbin.engaged ? 2.4 : bobbin.isWinding ? 1.8 : 0.42;
+    if (!this.wind) return baseSpeed;
+    return baseSpeed * (1 - this.wind.strength * this.level.environment.crosswind.mechanismDrag);
+  }
+
   update(dt) {
     if (this.state === "playing" && this.messageTimer > 0) {
       this.messageTimer = Math.max(0, this.messageTimer - dt);
     }
     if (this.state === "playing") {
+      this.updateWind(dt);
       this.timeRemaining = Math.max(0, this.timeRemaining - dt);
       if (this.timeRemaining === 0) this.failForTime();
     }
@@ -272,6 +330,7 @@ export class Game {
         },
         this.solidColliders,
         this.level.boundaries,
+        this.wind ? this.wind.forceX : 0,
       );
       this.collectSpools();
       this.updateWinding(dt);
@@ -303,8 +362,13 @@ export class Game {
       return;
     }
     const center = this.player.center;
-    if (Math.hypot(center.x - sheave.x, center.y - this.level.sheaveY) > INTERACTION_RADIUS) {
-      this.setMessage(`Move closer to the ${sheave.name} bobbin`);
+    const distance = Math.hypot(center.x - sheave.x, center.y - this.level.sheaveY);
+    if (distance > this.getWindingRadius()) {
+      this.setMessage(
+        this.isStrongCrosswind()
+          ? `Strong crosswind! Brace close to the ${sheave.name} bobbin`
+          : `Move closer to the ${sheave.name} bobbin`,
+      );
       return;
     }
     if (this.thread < THREAD_PER_SECTION) {
@@ -371,9 +435,14 @@ export class Game {
     const sheave = this.level.sheaves.find((item) => item.id === nextId);
     const bobbin = this.bobbinStates.get(nextId);
     const center = this.player.center;
-    if (Math.hypot(center.x - sheave.x, center.y - this.level.sheaveY) > INTERACTION_RADIUS) {
+    const distance = Math.hypot(center.x - sheave.x, center.y - this.level.sheaveY);
+    if (distance > this.getWindingRadius()) {
       this.stopWinding();
-      this.setMessage("Stay close to the bobbin while winding");
+      this.setMessage(
+        this.isStrongCrosswind()
+          ? `Crosswind! Reposition close to ${sheave.name} and re-engage`
+          : "Stay close to the bobbin while winding",
+      );
       return;
     }
     if (this.thread < THREAD_PER_SECTION) {
@@ -391,9 +460,12 @@ export class Game {
     bobbin.rotationDirection = this.windingInput.direction;
     this.gearDriverId = nextId;
     this.gearMomentum = 1;
+    const windRate = this.wind
+      ? 1 - this.wind.strength * this.level.environment.crosswind.windingDrag
+      : 1;
     bobbin.sectionProgress = Math.min(
       1,
-      bobbin.sectionProgress + dt / SECTION_WINDING_SECONDS,
+      bobbin.sectionProgress + (dt * windRate) / SECTION_WINDING_SECONDS,
     );
     bobbin.windingProgress =
       (bobbin.completedSections + bobbin.sectionProgress) / bobbin.seamPattern.length;
@@ -543,7 +615,7 @@ export class Game {
         const transfer = momentum;
         const direction = current.direction * link.direction;
         const speedRatio = current.ratio * ratio;
-        const idleSpeed = next.engaged ? 2.4 : next.isWinding ? 1.8 : 0.42;
+        const idleSpeed = this.getBobbinTargetSpeed(next);
         const drivenSpeed = driver.angularVelocity * speedRatio;
         const targetSpeed = idleSpeed + (drivenSpeed - idleSpeed) * transfer;
         const response = 1 - Math.exp(-9 * dt);
@@ -566,7 +638,7 @@ export class Game {
   }
 
   easeBobbinSpeed(bobbin, dt) {
-    const targetSpeed = bobbin.engaged ? 2.4 : bobbin.isWinding ? 1.8 : 0.42;
+    const targetSpeed = this.getBobbinTargetSpeed(bobbin);
     const response = 1 - Math.exp(-4.5 * dt);
     bobbin.angularVelocity += (targetSpeed - bobbin.angularVelocity) * response;
   }
@@ -622,6 +694,7 @@ export class Game {
     this.drawWindingThread();
     this.drawSheaves();
     this.drawPlayer();
+    this.drawWindParticles();
     this.drawHud();
     this.drawObjective();
     this.drawStatus();
@@ -890,30 +963,27 @@ export class Game {
     const endX = 728;
     const cableY = (x) => {
       const progress = (x - startX) / (endX - startX);
-      return 278 - progress * 88 - Math.sin(progress * Math.PI) * 9;
+      return 278 - progress * 88 - Math.sin(progress * Math.PI) * 9 + this.getCableSway(x) * 0.55;
     };
 
     this.drawStation(37, cableY(77), false);
     this.drawStation(676, cableY(728), true);
 
-    ctx.strokeStyle = "rgba(44, 70, 91, 0.75)";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(startX, cableY(startX));
-    ctx.lineTo(endX, cableY(endX));
-    ctx.stroke();
-    ctx.strokeStyle = "rgba(225, 241, 238, 0.8)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(startX, cableY(startX) - 2);
-    ctx.lineTo(endX, cableY(endX) - 2);
-    ctx.stroke();
-    ctx.strokeStyle = "rgba(52, 81, 99, 0.56)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(startX, cableY(startX) + 10);
-    ctx.lineTo(endX, cableY(endX) + 10);
-    ctx.stroke();
+    const drawCableStroke = (color, lineWidth, offset) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lineWidth;
+      ctx.beginPath();
+      const segments = this.wind ? 32 : 1;
+      ctx.moveTo(startX, cableY(startX) + offset);
+      for (let index = 1; index <= segments; index += 1) {
+        const x = startX + ((endX - startX) * index) / segments;
+        ctx.lineTo(x, cableY(x) + offset);
+      }
+      ctx.stroke();
+    };
+    drawCableStroke("rgba(44, 70, 91, 0.75)", 4, 0);
+    drawCableStroke("rgba(225, 241, 238, 0.8)", 1, -2);
+    drawCableStroke("rgba(52, 81, 99, 0.56)", 2, 10);
 
     const extraPylons =
       this.level.environment && this.level.environment.extraPylons
@@ -1010,18 +1080,20 @@ export class Game {
     const cableY = this.level.sheaveY;
     ctx.save();
     ctx.lineCap = "round";
-    ctx.strokeStyle = "rgba(45, 70, 83, 0.92)";
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(27, cableY);
-    ctx.lineTo(773, cableY);
-    ctx.stroke();
-    ctx.strokeStyle = "rgba(202, 221, 218, 0.92)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(27, cableY - 2);
-    ctx.lineTo(773, cableY - 2);
-    ctx.stroke();
+    const drawSwayingCable = (color, lineWidth, offset) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lineWidth;
+      ctx.beginPath();
+      const segments = this.wind ? 32 : 1;
+      ctx.moveTo(27, cableY + offset + this.getCableSway(27) * 0.45);
+      for (let index = 1; index <= segments; index += 1) {
+        const x = 27 + ((773 - 27) * index) / segments;
+        ctx.lineTo(x, cableY + offset + this.getCableSway(x) * 0.45);
+      }
+      ctx.stroke();
+    };
+    drawSwayingCable("rgba(45, 70, 83, 0.92)", 7, 0);
+    drawSwayingCable("rgba(202, 221, 218, 0.92)", 2, -2);
     ctx.restore();
 
     if (this.level.mechanicalLinks) this.drawMechanicalLinks();
@@ -1184,6 +1256,28 @@ export class Game {
     ctx.setLineDash([5, 4]);
     ctx.lineDashOffset = (-performance.now() / 35) * this.windingInput.direction;
     ctx.stroke();
+    ctx.restore();
+  }
+
+  drawWindParticles() {
+    if (!this.wind || this.wind.strength < 0.08) return;
+    const ctx = this.ctx;
+    const { direction, strength, time } = this.wind;
+    ctx.save();
+    ctx.lineCap = "round";
+    for (let index = 0; index < 24; index += 1) {
+      const travel = (time * (85 + strength * 120) + index * 67) % (WORLD.width + 60);
+      const x = direction > 0 ? -30 + travel : WORLD.width + 30 - travel;
+      const y = 148 + ((index * 59 + Math.sin(time * 1.7 + index) * 8 + 260) % 260);
+      const length = 4 + strength * (6 + (index % 4) * 2);
+      const drift = Math.sin(time * 2 + index) * strength * 2;
+      ctx.strokeStyle = `rgba(226, 242, 245, ${0.22 + strength * 0.42})`;
+      ctx.lineWidth = index % 5 === 0 ? 2 : 1;
+      ctx.beginPath();
+      ctx.moveTo(x - direction * length, y - drift);
+      ctx.lineTo(x, y + drift);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1635,6 +1729,7 @@ export class Game {
     ctx.fillStyle = this.timeRemaining <= 30 ? COLORS.thread : COLORS.ink;
     ctx.font = "bold 17px Georgia, serif";
     ctx.fillText(formatTime(this.timeRemaining), meterX + meterWidth, 94);
+    if (this.wind) this.drawWindIndicator(meterX, meterWidth);
 
     const nextId = this.level.pattern[this.completedSheaves.length];
     ctx.textAlign = "left";
@@ -1684,6 +1779,35 @@ export class Game {
       ctx.fillText(`${bobbin.completedSections}/${bobbin.seamPattern.length}`, x + 13, 94);
     });
     ctx.textAlign = "left";
+  }
+
+  drawWindIndicator(x, width) {
+    const ctx = this.ctx;
+    const strong = this.isStrongCrosswind();
+    const windPercent = Math.round(this.wind.strength * 100);
+    const stabilityPercent = Math.round(this.wind.cableStability * 100);
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    ctx.fillStyle = strong ? "#b95845" : COLORS.muted;
+    ctx.font = "bold 8px Trebuchet MS, sans-serif";
+    ctx.fillText(
+      `${strong ? "GUST" : "WIND"} ${this.wind.direction > 0 ? "→" : "←"} ${windPercent}%`,
+      x,
+      76,
+    );
+    ctx.textAlign = "right";
+    ctx.fillStyle = stabilityPercent < 50 ? "#b95845" : COLORS.muted;
+    ctx.fillText(`CABLE ${stabilityPercent}%`, x + width, 76);
+
+    ctx.fillStyle = "#dbe4dc";
+    ctx.beginPath();
+    ctx.roundRect(x, 79, width, 5, 3);
+    ctx.fill();
+    ctx.fillStyle =
+      stabilityPercent < 50 ? "#b95845" : stabilityPercent < 75 ? "#d28a43" : "#628c69";
+    ctx.beginPath();
+    ctx.roundRect(x, 79, width * this.wind.cableStability, 5, 3);
+    ctx.fill();
   }
 
   drawObjective() {
@@ -1797,6 +1921,13 @@ export class Game {
         `  ·  HOLD E OR CLICK TO WIND${gearStatus}`;
     } else {
       status = "All line sections complete";
+    }
+    if (this.state === "playing" && this.isStrongCrosswind()) {
+      const braceDirection = this.wind.direction > 0 ? "LEFT" : "RIGHT";
+      status += activeBobbin
+        ? ` · GUST: ${braceDirection} TO STAY BRACED`
+        : ` · STRONG CROSSWIND: MOVE ${braceDirection}`;
+      if (color === COLORS.cream || color === "#d6e8ba") color = "#f3d888";
     }
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";

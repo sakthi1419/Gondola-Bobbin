@@ -29,7 +29,7 @@ export const LEVELS = [
   {
     name: "Moss & Moonflower",
     subtitle: "Cross the moonlit ridge's four linked sheave rings",
-    instruction: "Collect every spool; follow each seam as linked gears reverse rotation.",
+    instruction: "Watch the wind; collect each spool and follow the gear-linked seam directions.",
     cloudDrift: 1,
     requiresSpoolBeforeWinding: true,
     environment: {
@@ -47,6 +47,16 @@ export const LEVELS = [
         groundTop: "#e4ecee",
         groundMid: "#bdccd9",
         groundBottom: "#8199b3",
+      },
+      crosswind: {
+        directionRate: 0.28,
+        gustRate: 0.76,
+        strongThreshold: 0.72,
+        playerForce: 120,
+        cableSway: 14,
+        windingDrag: 0.32,
+        radiusPenalty: 18,
+        mechanismDrag: 0.2,
       },
     },
     mechanicalLinks: [
