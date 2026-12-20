@@ -48,6 +48,7 @@ export class Game {
     this.collectedSpools = new Set();
     this.player = null;
     this.difficultyId = null;
+    this.preferredDifficultyId = null;
     this.loadLevel();
   }
 
@@ -71,7 +72,14 @@ export class Game {
       const selectedExists = settings.presets.some(
         (preset) => preset.id === this.difficultyId,
       );
-      if (!selectedExists) this.difficultyId = settings.default;
+      if (!selectedExists) {
+        const preferredExists = settings.presets.some(
+          (preset) => preset.id === this.preferredDifficultyId,
+        );
+        this.difficultyId = preferredExists
+          ? this.preferredDifficultyId
+          : settings.default;
+      }
     } else {
       this.difficultyId = null;
     }
@@ -149,6 +157,7 @@ export class Game {
 
   handleKeyDown(event) {
     const key = event.key.toLowerCase();
+    if (this.state === "menu") return;
     if (
       ["arrowleft", "arrowright", "arrowup", "arrowdown", " ", "escape"].includes(key)
     ) {
@@ -360,6 +369,7 @@ export class Game {
   }
 
   update(dt) {
+    if (this.state === "menu") return;
     if (this.state === "playing" && this.messageTimer > 0) {
       this.messageTimer = Math.max(0, this.messageTimer - dt);
     }
@@ -742,6 +752,15 @@ export class Game {
   render() {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, WORLD.width, WORLD.height);
+    if (this.state === "menu") {
+      this.drawLandscape();
+      this.drawCable();
+      this.drawSpools();
+      this.drawObstacles();
+      this.drawSheaves();
+      this.drawPlayer();
+      return;
+    }
     this.drawLandscape();
     this.drawCable();
     this.drawSpools();
@@ -2039,7 +2058,7 @@ export class Game {
     ctx.font = "bold 10px Trebuchet MS, sans-serif";
     const eyebrow = victory
       ? this.state === "gameComplete"
-        ? "VICTORY · ALL ROUTES COMPLETE"
+        ? "VICTORY · ROUTE COMPLETE"
         : "LEVEL COMPLETE"
       : gameOver
         ? "GAME OVER"
@@ -2078,7 +2097,7 @@ export class Game {
       subtitle = `LEVEL ${this.levelIndex + 1} · ${this.lastCompletedLevelName || this.level.name}`;
       detail = `+${this.lastLevelBonus} level bonus · Total score ${this.score} · ${this.thread} thread left`;
     } else {
-      title = "The valley is stitched!";
+      title = "Mountain route stitched!";
       subtitle = `LEVEL ${this.levelIndex + 1} · ${this.lastCompletedLevelName || this.level.name}${
         this.difficultyProfile ? ` · ${this.difficultyProfile.label.toUpperCase()}` : ""
       }`;

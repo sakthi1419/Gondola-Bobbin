@@ -22,10 +22,65 @@
           height="500"
           tabindex="0"
           role="img"
-          aria-label="Gondola Bobbin. Use WASD or the arrow keys to move. Click a bobbin to select it; drag while winding to position the thread. Match each bobbin's displayed seam directions, releasing between sections. Hold E or click and hold to wind; Shift plus E or right-click winds in reverse. Collect spools, watch the countdown and crosswinds, and press P or Escape to pause. On Level 2's intro, press 1, 2, or 3 to choose a difficulty."
+          aria-label="Gondola Bobbin. Use WASD or the arrow keys to move. Click a bobbin to select it; drag while winding to position the thread. Match each bobbin's displayed seam directions, releasing between sections. Hold E or click and hold to wind; Shift plus E or right-click winds in reverse. Collect spools, watch the countdown and crosswinds, press P or Escape to pause, and press M to return to the main menu. On Level 2's intro, press 1, 2, or 3 to choose a difficulty."
         >
           Your browser does not support HTML5 Canvas. Please use a modern browser to play Gondola Bobbin.
         </canvas>
+        <div id="menu" class="menu-overlay" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+          <div class="menu-mountains" aria-hidden="true"></div>
+          <section class="menu-panel">
+            <p class="menu-eyebrow">A mountain stitching adventure</p>
+            <h2 id="menu-title">GONDOLA BOBBIN</h2>
+            <p class="menu-game-id">GAME ID G0974</p>
+
+            <div class="menu-view" data-menu-view="home">
+              <p class="menu-intro">Mend the alpine tramway, one careful stitch at a time.</p>
+              <div class="menu-actions">
+                <button class="menu-button menu-button-primary" type="button" data-action="play">Play Game</button>
+                <button class="menu-button" type="button" data-screen="levels">Level Selection</button>
+                <button class="menu-button" type="button" data-screen="how-to-play">How to Play</button>
+                <button class="menu-button" type="button" data-screen="settings">Settings</button>
+              </div>
+            </div>
+
+            <div class="menu-view" data-menu-view="levels" hidden>
+              <div class="menu-view-heading">
+                <h3>Choose Your Route</h3>
+                <button class="menu-button menu-button-small" type="button" data-back>Back</button>
+              </div>
+              <div id="level-options" class="level-options"></div>
+            </div>
+
+            <div class="menu-view" data-menu-view="how-to-play" hidden>
+              <div class="menu-view-heading">
+                <h3>Trail Guide</h3>
+                <button class="menu-button menu-button-small" type="button" data-back>Back</button>
+              </div>
+              <ul class="tutorial-list">
+                <li><strong>Move:</strong> use WASD or arrow keys; press Space to hop.</li>
+                <li><strong>Approach:</strong> get close to the highlighted bobbin. Click it to select; hold E or click and hold to wind.</li>
+                <li><strong>Match the seam:</strong> follow each glowing CW / CCW target. Use Shift+E or right-click for reverse, and release between sections.</li>
+                <li><strong>Manage thread:</strong> touch spool stations to collect thread. Every completed section uses one unit; watch the meter and collect spools along the route.</li>
+                <li><strong>Work with the mountain:</strong> Level 2 gears counter-rotate and transfer momentum. Crosswinds push you and sway cables, so reposition during gusts.</li>
+                <li><strong>Finish:</strong> complete every bobbin in stitch order before time or thread runs out. Press R to restart a level or M to return here.</li>
+              </ul>
+            </div>
+
+            <div class="menu-view" data-menu-view="settings" hidden>
+              <div class="menu-view-heading">
+                <h3>Game Settings</h3>
+                <button class="menu-button menu-button-small" type="button" data-back>Back</button>
+              </div>
+              <label class="setting-row" for="level-two-difficulty">
+                <span>Level 2 default difficulty</span>
+                <select id="level-two-difficulty"></select>
+              </label>
+              <p class="setting-note">You can also change the difficulty on the Level 2 intro with keys 1, 2, or 3.</p>
+            </div>
+
+            <p id="menu-status" class="menu-status" role="status" aria-live="polite"></p>
+          </section>
+        </div>
       </section>
 
       <p class="controls">
@@ -40,6 +95,7 @@
         <span><kbd>P</kbd> / <kbd>Esc</kbd> pause or resume</span>
         <span><kbd>Enter</kbd> start / continue / retry</span>
         <span><kbd>R</kbd> instant restart</span>
+        <span><kbd>M</kbd> return to main menu</span>
       </p>
       <footer>Game ID G0974 <span aria-hidden="true">·</span> Two alpine stitching puzzles</footer>
     </main>
